@@ -80,7 +80,6 @@ pub fn dev(b: *std.Build, tools: type) void {
     fixtures.root_module.addImport("shakedown", shakedown);
     tools.preflight.addCi(b, p, .{
         .tests = test_step,
-        .portable_tests = true,
         // The release tier fuzzes the properties and runs the suite under
         // ThreadSanitizer.
         .hardened = .{ .fuzz_step = "test", .tsan_step = "test" },
