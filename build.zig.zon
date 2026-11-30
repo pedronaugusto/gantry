@@ -11,13 +11,13 @@
         },
 
         .sweep = .{
-            .url = "git+https://github.com/pedronaugusto/sweep#ff34043c23e32bc9e8bb58bc49d589a975fccacc",
-            .hash = "sweep-0.4.1-6ErwaeuHCAArps2bHCG1GoZApEgnLKzkD1fyy-2LsWU8",
+            .url = "git+https://github.com/pedronaugusto/sweep?ref=v0.4.2#19412656e120a33ee6c85e73d7d227cb085e3f1b",
+            .hash = "sweep-0.4.2-6ErwadSHCAApbwz6zzC0A2v1o3AfVX9wMOUJLQpFKKBU",
         },
 
         .glint = .{
-            .url = "git+https://github.com/pedronaugusto/glint#348f7d7008a719ebefc698440461368481862116",
-            .hash = "glint-0.8.0-3jcpoclUIQCbwEI57hbzt-944IuAaU1V3DDzIM-G0E9G",
+            .url = "git+https://github.com/pedronaugusto/glint?ref=v0.8.1#b849123d192bdf696f5342d20fb21b10a79f7691",
+            .hash = "glint-0.8.1-3jcpoSdTIQC4dCTq-pz6t-frUfv22i72KEyw419NVEdJ",
             .lazy = true,
         },
         .xenoglyph = .{
@@ -32,8 +32,8 @@
         },
 
         .shakedown = .{
-            .url = "git+https://github.com/pedronaugusto/shakedown#b99b768bd4e509b79d47f436772f822e8a74d5f9",
-            .hash = "shakedown-0.6.0-BR8U4yfuGwDC_l4tgOTpiOpHMqt2muRn6MpO85BLauE-",
+            .url = "git+https://github.com/pedronaugusto/shakedown#73426f3b7deca679a817f71f4e2c394deaf99b72",
+            .hash = "shakedown-0.6.0-BR8U49q-HACljmv9IHxsUOm4bA2HTgJ6EWiD6-Q93s4E",
         },
     },
 }
