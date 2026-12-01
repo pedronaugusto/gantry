@@ -16,6 +16,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Pins aegis 0.5.0, xenoglyph 0.6.2, sweep ff34043 and glint 348f7d7 (its 0.8 line), each on aegis 0.5.0. Development on shakedown b99b768.
 - Pins sweep 0.4.2 and glint 0.8.1.
+- Pins glint 0.9.0.
 
 ## [0.4.0] - 2026-11-25
 
