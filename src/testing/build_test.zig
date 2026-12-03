@@ -119,3 +119,40 @@ test "a module of the checked package reached through a second package is named 
     try std.testing.expectEqualStrings("src/root.zig", try build.packagePath(a, "/work/pkg", "/work/pkg/.zig-cache/bay/../..", "src/root.zig"));
     try std.testing.expectEqualStrings("/work/zig-pkg/dep/src/root.zig", try build.packagePath(a, "/work/pkg", "/work/zig-pkg/dep", "src/root.zig"));
 }
+
+test "bounded protocol and configuration fuzzer" {
+    try shakedown.check(std.testing.allocator, {}, struct {
+        fn one(_: void, case: *shakedown.Case) !void {
+            const s = case.source;
+            const a = case.gpa;
+            var bytes: [256]u8 = undefined;
+            const input = bytes[0..shakedown.gen.intRange(s, usize, 0, bytes.len)];
+            s.bytes(input);
+            var reader = std.Io.Reader.fixed(input);
+            _ = build.notification(a, &reader) catch |err| switch (err) {
+                error.OutOfMemory => return err,
+                else => {},
+            };
+            const seeded = try seed(a);
+            const mutated = try a.dupe(u8, seeded);
+            const position = shakedown.gen.intRange(s, usize, 0, mutated.len - 1);
+            mutated[position] = shakedown.gen.int(s, u8);
+            _ = build.load(a, mutated) catch |err| switch (err) {
+                error.OutOfMemory => return err,
+                else => {},
+            };
+        }
+    }.one, .{});
+}
+
+test "the protocol reader takes the shortest inputs" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    for ([_][]const u8{ "", "seed", "\x00\xff" }) |input| {
+        var reader = std.Io.Reader.fixed(input);
+        _ = build.notification(arena.allocator(), &reader) catch |err| switch (err) {
+            error.OutOfMemory => return err,
+            else => {},
+        };
+    }
+}
