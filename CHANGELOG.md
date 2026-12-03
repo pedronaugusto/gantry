@@ -12,6 +12,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - `gantry.imports` and `gantry.importsWith` are one `gantry.imports(gpa, source, syntax)`, its `gantry.Syntax` either `.language` (the byte lexers; a frontend language is still `error.FrontendMissing`) or `.frontend` (that frontend's reading). Write `imports(gpa, source, .{ .language = l })` for `imports(gpa, l, source)` and `imports(gpa, source, .{ .frontend = f })` for `importsWith(gpa, f, source)`.
 
+### Added
+
+- `gantry.zig`'s `build` reads a configured Zig build's module table, the job preflight's configured-build reader did, so one reader serves preflight and a language server. `build.notification` reads Zig's build protocol output (`zig build --listen=-`: a handshake, then the configuration's path), every frame bounded. `build.load` loads the serialized `std.Build.Configuration` under bounds (`build.LoadError`, `build.configuration`). `build.modules` lists each module a compile step reaches as a `build.Module`: its root file, what each import name leads to (`build.Module.Binding`), and a generated root's text where the configuration holds it, named under `build.ModulesOptions.generated`; `build.ModulesOptions.checked` names the package whose files are the repository's and `build.ModulesOptions.zig_lib` where Zig's library is. `build.packagePath` and `build.named` name a package's file as the module table does. Starting the build stays the caller's.
+
 ### Changed
 
 - Pins aegis 0.5.0, xenoglyph 0.6.2, sweep 0.4.2 and glint 0.9.0.

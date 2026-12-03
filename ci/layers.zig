@@ -143,6 +143,8 @@ pub const required = [_][]const u8{
     "src/scan.zig",
     "src/report.zig",
     "src/report/json.zig",
+    "src/frontends/build/configuration.zig",
+    "src/frontends/build.zig",
     "src/frontends/zig.zig",
     "src/gantry.zig",
     "src/tests.zig",

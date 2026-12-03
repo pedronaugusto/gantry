@@ -1,0 +1,98 @@
+const std = @import("std");
+const shakedown = @import("shakedown");
+const build = @import("zig_frontend").build;
+const C = std.Build.Configuration;
+const Header = std.zig.Server.Message.Header;
+
+/// A configuration of one top-level step, as Zig 0.17's build writes it.
+fn seed(a: std.mem.Allocator) ![]const u8 {
+    var wip: C.Wip = .init(a);
+    defer wip.deinit();
+    const name = try wip.addString("test");
+    const deps = try wip.addExtra(C.Deps, .{ .steps = .{ .slice = &.{} } });
+    const extended = try wip.addExtraErased(C.Step.TopLevel, .{ .description = name });
+    try wip.steps.append(a, .{ .name = name, .owner = .root, .deps = deps, .max_rss = .none, .extended = @fromBackingInt(extended) });
+    var writer: std.Io.Writer.Allocating = .init(a);
+    defer writer.deinit();
+    wip.write(&writer.writer, .{ .default_step = @fromBackingInt(0), .generated_files_len = 0, .poisoned = false }) catch return error.OutOfMemory;
+    return a.dupe(u8, writer.written());
+}
+
+fn allocate(gpa: std.mem.Allocator) !void {
+    var no_resize = shakedown.alloc.NoResize.init(gpa);
+    var arena = std.heap.ArenaAllocator.init(no_resize.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    const bytes = try seed(a);
+    const c = try build.load(a, bytes);
+    try std.testing.expectEqualStrings("test", c.steps[0].name.slice(&c));
+}
+
+test "build configuration bounds reserved bits and every allocation failure" {
+    try std.testing.checkAllAllocationFailures(std.testing.allocator, allocate, .{});
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const bytes = try seed(a);
+    for (0..bytes.len) |length| try std.testing.expectError(error.MalformedConfiguration, build.load(a, bytes[0..length]));
+    var bad = try a.dupe(u8, bytes);
+    const string_bytes_len = std.mem.bytesToValue(C.Header, bytes[0..@sizeOf(C.Header)]).string_bytes_len;
+    const step = @sizeOf(C.Header) + string_bytes_len;
+    // A compiler-produced string index cannot point outside the string table.
+    @memset(bad[step..][0..4], 0xff);
+    try std.testing.expectError(error.MalformedConfiguration, build.load(a, bad));
+    @memcpy(bad, bytes);
+    // TopLevel reserved flag bits must remain zero.
+    bad[bad.len - 5] |= 0x80;
+    try std.testing.expectError(error.MalformedConfiguration, build.load(a, bad));
+}
+
+fn frame(out: *std.Io.Writer, tag: std.zig.Server.Message.Tag, body: []const u8) !void {
+    try out.writeStruct(Header{ .tag = tag, .bytes_len = @intCast(body.len) }, .little);
+    try out.writeAll(body);
+}
+
+fn handshake(out: *std.Io.Writer) !void {
+    var body: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    defer body.deinit();
+    try body.writer.writeStruct(std.zig.Server.Message.Handshake{ .version = std.zig.Server.build_system_version, .flags = .{ .file_system_watch_supported = false } }, .little);
+    try frame(out, .bsp_handshake, body.written());
+}
+
+test "a build's protocol output names its configuration after a handshake, and nothing else passes" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var good: std.Io.Writer.Allocating = .init(a);
+    try handshake(&good.writer);
+    try frame(&good.writer, .bsp_configuration, "/cache/c/configuration");
+    var reader: std.Io.Reader = .fixed(good.written());
+    try std.testing.expectEqualStrings("/cache/c/configuration", try build.notification(a, &reader));
+    var failed: std.Io.Writer.Allocating = .init(a);
+    try handshake(&failed.writer);
+    try frame(&failed.writer, .bsp_configuration_failed, "");
+    reader = .fixed(failed.written());
+    try std.testing.expectError(error.BuildConfigurationFailed, build.notification(a, &reader));
+    var unshaken: std.Io.Writer.Allocating = .init(a);
+    try frame(&unshaken.writer, .bsp_configuration, "/cache/c/configuration");
+    reader = .fixed(unshaken.written());
+    try std.testing.expectError(error.MalformedConfigurationPath, build.notification(a, &reader));
+    var silent: std.Io.Writer.Allocating = .init(a);
+    try handshake(&silent.writer);
+    reader = .fixed(silent.written());
+    try std.testing.expectError(error.MissingBuildConfiguration, build.notification(a, &reader));
+    // Every cut short of the whole output is a truncated frame or a missing configuration.
+    for (0..good.written().len) |length| {
+        reader = .fixed(good.written()[0..length]);
+        if (build.notification(a, &reader)) |_| return error.TestUnexpectedResult else |_| {}
+    }
+}
+
+test "a module of the checked package reached through a second package is named as the repository's" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    try std.testing.expectEqualStrings("src/root.zig", try build.packagePath(a, "/work/pkg/.zig-cache/bay/../..", "/work/pkg", "src/root.zig"));
+    try std.testing.expectEqualStrings("src/root.zig", try build.packagePath(a, "/work/pkg", "/work/pkg/.zig-cache/bay/../..", "src/root.zig"));
+    try std.testing.expectEqualStrings("/work/zig-pkg/dep/src/root.zig", try build.packagePath(a, "/work/pkg", "/work/zig-pkg/dep", "src/root.zig"));
+}
