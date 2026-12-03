@@ -9,6 +9,9 @@ const tokens = @import("glint").token;
 /// What a scan lists in `Options.frontends` to read `.zig` files.
 pub const frontend: seam.Frontend = .{ .language = .zig, .recover = recover };
 
+/// A configured build's module table, read from Zig's build protocol.
+pub const build = @import("build.zig");
+
 /// A file's `@import`s with their member spellings, test kinds and liveness,
 /// and the operands of any `@import` that is not a string literal.
 fn recover(arena: std.mem.Allocator, source: []const u8, seen: ?*seam.Observer) seam.RecoverError!seam.Recovery {
