@@ -81,11 +81,34 @@ test "a build's protocol output names its configuration after a handshake, and n
     try handshake(&silent.writer);
     reader = .fixed(silent.written());
     try std.testing.expectError(error.MissingBuildConfiguration, build.notification(a, &reader));
-    // Every cut short of the whole output is a truncated frame or a missing configuration.
-    for (0..good.written().len) |length| {
-        reader = .fixed(good.written()[0..length]);
-        if (build.notification(a, &reader)) |_| return error.TestUnexpectedResult else |_| {}
+}
+
+test "build protocol distinguishes compiler messages and rejects truncated unknown version and oversized frames" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var bytes: std.Io.Writer.Allocating = .init(arena.allocator());
+    try bytes.writer.writeStruct(Header{ .tag = .bsp_handshake, .bytes_len = 8 }, .little);
+    try bytes.writer.writeStruct(std.zig.Server.Message.Handshake{ .version = 1, .flags = .{ .file_system_watch_supported = false } }, .little);
+    try bytes.writer.writeStruct(Header{ .tag = .bsp_configuration, .bytes_len = 4 }, .little);
+    try bytes.writer.writeAll("path");
+    var reader = std.Io.Reader.fixed(bytes.written());
+    try std.testing.expectEqualStrings("path", try build.notification(arena.allocator(), &reader));
+    for (0..bytes.written().len) |length| {
+        reader = std.Io.Reader.fixed(bytes.written()[0..length]);
+        if (build.notification(arena.allocator(), &reader)) |_| return error.AcceptedTruncation else |_| {}
     }
+    var bad = try arena.allocator().dupe(u8, bytes.written());
+    bad[8] = 2;
+    reader = std.Io.Reader.fixed(bad);
+    try std.testing.expectError(error.UnsupportedBuildProtocol, build.notification(arena.allocator(), &reader));
+    bad[8] = 1;
+    bad[0..4].* = .{ 0, 0, 0, 0 };
+    reader = std.Io.Reader.fixed(bad);
+    try std.testing.expectError(error.UnexpectedBuildProtocolMessage, build.notification(arena.allocator(), &reader));
+    bad[4..8].* = .{ 0xff, 0xff, 0xff, 0xff };
+    reader = std.Io.Reader.fixed(bad);
+    try std.testing.expectError(error.ProtocolFrameTooLong, build.notification(arena.allocator(), &reader));
+    try std.testing.expectError(error.MalformedConfiguration, build.load(arena.allocator(), "bad"));
 }
 
 test "a module of the checked package reached through a second package is named as the repository's" {
