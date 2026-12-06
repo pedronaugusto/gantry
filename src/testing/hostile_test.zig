@@ -49,7 +49,7 @@ const cases = [_]Case{
 /// 15.6 ms, so a short scan reads 0 there; its cycle count, the call
 /// QueryThreadCycleTime makes, is exact. Linux and macOS keep the thread's CPU
 /// time in nanoseconds.
-const counts_cycles = builtin.os.tag == .windows;
+const counts_cycles = builtin.target.os.tag == .windows;
 const CycleTag = struct {};
 /// What a scan costs: the thread's cycles where the system counts them, its
 /// CPU time elsewhere.
