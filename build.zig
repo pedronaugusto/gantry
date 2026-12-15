@@ -35,10 +35,6 @@ pub fn dev(b: *std.Build, tools: type) void {
     const zig_module = package.module("gantry.zig");
     const library = package.artifact("gantry");
     const aegis_package = p.dependency("aegis", .{ .target = target, .optimize = optimize });
-    const sweep_package = p.dependency("sweep", .{ .target = target, .optimize = optimize });
-    const xenoglyph_package = p.dependency("xenoglyph", .{ .target = target, .optimize = optimize });
-    // The frontend's, which a consumer fetches as gantry's build declares it.
-    const glint_package = p.dependency("glint", .{ .target = target, .optimize = optimize });
     const filters = if (test_filter) |filter| &.{filter} else &.{};
     // The tests are the core module's own, so they reach its files. The Zig frontend they scan
     // with imports the core, so the core imports it back here and nowhere else.
@@ -97,7 +93,7 @@ pub fn dev(b: *std.Build, tools: type) void {
     });
     // A project that depends on gantry by path, with no packages to
     // fetch: the build a consumer gets.
-    tools.preflight.addConsumerCheck(b, p, .{ .package = "gantry", .program = p.path("ci/consumer.zig"), .modules = &.{"gantry"}, .packages = &.{ sweep_package, aegis_package, xenoglyph_package, glint_package } });
+    tools.preflight.addConsumerCheck(b, p, .{ .package = "gantry", .program = p.path("ci/consumer.zig"), .modules = &.{"gantry"} });
 }
 
 /// gantry, its Zig frontend, aegis and shakedown in the mode a benchmark builds in:
