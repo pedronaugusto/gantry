@@ -26,16 +26,19 @@ fn bytesOf(c: *shakedown.Case) error{OutOfMemory}![]u8 {
     return shakedown.gen.string(c.source, c.gpa, .{ .kind = .bytes, .max_len = most, .average = 256 });
 }
 
-/// `run` over each example, which is an input worth keeping as one, and then
-/// over any bytes.
-fn property(comptime run: fn ([]const u8) anyerror!void, examples: []const []const u8) !void {
-    const Any = struct {
+/// `run` as a property over any bytes (`body`, which each test hands `shakedown.check` in its own
+/// body, where a fuzzing build's first pass finds it), and over examples, each an input worth
+/// keeping as one.
+fn Bytes(comptime run: fn ([]const u8) anyerror!void) type {
+    return struct {
         fn body(_: void, c: *shakedown.Case) anyerror!void {
             try run(try bytesOf(c));
         }
+
+        fn examples(list: []const []const u8) !void {
+            for (list) |text| try run(text);
+        }
     };
-    for (examples) |text| try run(text);
-    try shakedown.check(testing.allocator, {}, Any.body, .{});
 }
 
 /// One file read from memory.
@@ -202,8 +205,9 @@ fn checkLexer(comptime syntax: lexer.Syntax, language: ?g.Language, text: []cons
     }
 }
 
-/// Lexing, import recovery and a scan recording every name and string.
-fn source(comptime language: g.Language, comptime path: []const u8, comptime corpus: []const []const u8) !void {
+/// Lexing, import recovery and a scan recording every name and string, as a property over bytes
+/// (`Bytes`).
+fn Source(comptime language: g.Language, comptime path: []const u8) type {
     const Property = struct {
         fn one(text: []const u8) anyerror!void {
             // Zig is read by glint, whose tokenizer is not this package's to fuzz.
@@ -217,11 +221,12 @@ fn source(comptime language: g.Language, comptime path: []const u8, comptime cor
             try scanTwice(&.{path}, text, .{ .manifests = false, .tokens = everything });
         }
     };
-    try property(Property.one, corpus);
+    return Bytes(Property.one);
 }
 
-/// A manifest or config read through a scan, beside a source that can use it.
-fn manifest(comptime paths: []const []const u8, comptime syntax: ?lexer.Syntax, comptime corpus: []const []const u8) !void {
+/// A manifest or config read through a scan, beside a source that can use it, as a property over
+/// bytes (`Bytes`).
+fn Manifest(comptime paths: []const []const u8, comptime syntax: ?lexer.Syntax) type {
     const Property = struct {
         fn one(text: []const u8) anyerror!void {
             if (syntax) |s| try checkLexer(s, null, text);
@@ -236,142 +241,162 @@ fn manifest(comptime paths: []const []const u8, comptime syntax: ?lexer.Syntax, 
             try scanTwice(paths, text, .{});
         }
     };
-    try property(Property.one, corpus);
+    return Bytes(Property.one);
 }
 
 // Seeds follow the bench corpus: an import, a long comment and a string
 // that only looks like an import, plus each language's awkward literals.
 
 test "fuzz: Zig source" {
-    try source(.zig, "src/a.zig", &.{
+    try Source(.zig, "src/a.zig").examples(&.{
         "const dep = @import(\"f0.zig\");\n// comment comment\nconst text = \"@import(\\\"fake.zig\\\")\";\n",
         "const s = \\\\multi \"line\"\n;\nconst c = '\\x1b'; const q = @\"name\"; const e = \"\\u{1b}[0m\";",
         "const std = @import(\"std\"); const x = std.mem.eql; test { _ = @import(\"t.zig\").T; }",
     });
+    try shakedown.check(testing.allocator, {}, Source(.zig, "src/a.zig").body, .{});
 }
 test "fuzz: C source" {
-    try source(.c, "src/a.h", &.{
+    try Source(.c, "src/a.h").examples(&.{
         "#include \"f0.h\"\n/* comment */\nconst char *s = \"#include fake\";\n",
         "#include <sys/types.h>\n#define X \\\n  1\nconst char *r = R\"x(a\"b)x\"; char c = '\\033'; const char *e = \"\\e[\\x1b]\";",
         "#if 0\n#include \"g.h\"\n#endif\n// line\n#include",
         "#if 0\nthis won't build\n#endif\n#include \"c.h\"\n",
     });
+    try shakedown.check(testing.allocator, {}, Source(.c, "src/a.h").body, .{});
 }
 test "fuzz: JavaScript and TypeScript source" {
-    try source(.javascript, "src/a.ts", &.{
+    try Source(.javascript, "src/a.ts").examples(&.{
         "import './f0';\nconst dep = import('./f0');\n// comment\nconst text = `import './fake'`;\n",
         "const r = /a\\/b[/]/g; const t = `x ${ `y ${\"z\"}` } w`; require('./x'); export * from \"./y\";",
         "import type { A } from './a'; const s = '\\u{1b}[' + \"\\x1b]\"; label: { break label; }",
         "const A = () => <p>Don't</p>;\nconst B = lazy(() => import('./B.jsx'));\n",
     });
+    try shakedown.check(testing.allocator, {}, Source(.javascript, "src/a.ts").body, .{});
 }
 test "fuzz: Python source" {
-    try source(.python, "py/a.py", &.{
+    try Source(.python, "py/a.py").examples(&.{
         "import g0.f0\n# comment\ntext = \"import fake\"\n",
         "from . import x, y\nfrom ..a.b import (c,\n d)\n__all__ = ['x', \"y\"]\ns = r'\\x1b[' + b'\\033[' + '''triple'''\n",
         "import importlib\nm = importlib.import_module('x')\n__import__('y')\nif a: \\\n  import z\n",
     });
+    try shakedown.check(testing.allocator, {}, Source(.python, "py/a.py").body, .{});
 }
 test "fuzz: Go source" {
-    try source(.go, "go/a.go", &.{
+    try Source(.go, "go/a.go").examples(&.{
         "package g0\nimport \"example.com/bench/g0\"\n// comment\nvar text = `import \"fake\"`\n",
         "//go:build linux && !cgo\n\npackage a\n\nimport (\n\tf \"fmt\"\n\t_ \"embed\"\n)\nvar r = '\\x1b'\nvar s = \"\\033[\\u001b]\"\n",
         "// +build ignore\npackage a_test\nimport . \"example.com/x\"\n",
     });
+    try shakedown.check(testing.allocator, {}, Source(.go, "go/a.go").body, .{});
 }
 test "fuzz: Rust source" {
-    try source(.rust, "rust/src/a.rs", &.{
+    try Source(.rust, "rust/src/a.rs").examples(&.{
         "use super::f0::Thing;\n// comment\nlet text = r#\"use crate::fake;\"#;\n",
         "#[cfg(test)] mod tests { use super::*; }\nmod a; pub mod b;\nfn f<'a>(x: &'a str) -> char { 'x' }\n/* a /* nested */ b */ include!(\"x.rs\");",
         "use crate::{a::{b, c}, d as e}; let s = \"\\x1b[\\u{1b}]\"; let b = b'\\n';",
         "use ::serde::de; extern crate libc as c; #[tokio::main] fn f() { serde_json::to_string(&1); Vec::<u8>::new(); x.y::<T>(); $crate::z; }",
     });
+    try shakedown.check(testing.allocator, {}, Source(.rust, "rust/src/a.rs").body, .{});
 }
 test "fuzz: Nim source" {
-    try source(.nim, "src/a.nim", &.{
+    try Source(.nim, "src/a.nim").examples(&.{
         "import std/os, ./b, ../c/d\ninclude e\nfrom f import g\n# comment\n",
         "#[ block #[ nested ]# ]#\nlet s = \"\\e[\\27]\"\nlet r = r\"raw\\\" & fmt\"{x}\" & \"\"\"triple\"\"\"\nlet c = '\\n'\nlet n = 1'i8\n",
         "when defined(windows):\n  import winlean\nelse:\n  import posix\nimport a/[b, c] except d\n",
     });
+    try shakedown.check(testing.allocator, {}, Source(.nim, "src/a.nim").body, .{});
 }
 test "fuzz: Java source" {
-    try source(.java, "src/main/java/a/B.java", &.{
+    try Source(.java, "src/main/java/a/B.java").examples(&.{
         "package a;\nimport java.util.List;\nimport static a.C.d;\nimport a.b.*;\n// comment\nclass B { String s = \"import fake\"; }\n",
         "package a; class B { String t = \"\"\"\n  text block \\\"\"\" \n  \"\"\"; char c = '\\''; Object o = Class.forName(\"x\"); }",
         "/** doc */ module m { requires java.base; }",
     });
+    try shakedown.check(testing.allocator, {}, Source(.java, "src/main/java/a/B.java").body, .{});
 }
 
 test "fuzz: build.zig.zon" {
-    try manifest(&.{"build.zig.zon"}, null, &.{
+    try Manifest(&.{"build.zig.zon"}, null).examples(&.{
         ".{ .name = .x, .version = \"0.1.0\", .dependencies = .{ .a = .{ .url = \"git+https://h/a#v1\", .hash = \"a-1\" }, .@\"b-c\" = .{ .path = \"../b\", .lazy = true } }, .paths = .{\"\"} }",
         ".{ .dependencies = .{} }",
     });
+    try shakedown.check(testing.allocator, {}, Manifest(&.{"build.zig.zon"}, null).body, .{});
 }
 test "fuzz: package.json" {
-    try manifest(&.{ "package.json", "a.ts" }, null, &.{
+    try Manifest(&.{ "package.json", "a.ts" }, null).examples(&.{
         "{\"dependencies\":{\"external\":\"1\"}}\n",
         "{\"name\":\"x\",\"dependencies\":{\"k\":\"github:me/k#main\",\"l\":\"file:../l\",\"w\":\"workspace:*\"},\"devDependencies\":{\"t\":\"^1\"},\"optionalDependencies\":{}}",
     });
+    try shakedown.check(testing.allocator, {}, Manifest(&.{ "package.json", "a.ts" }, null).body, .{});
 }
 test "fuzz: Cargo.toml" {
-    try manifest(&.{"Cargo.toml"}, .python, &.{
+    try Manifest(&.{"Cargo.toml"}, .python).examples(&.{
         "[package]\nname = 'x'\n[dependencies]\nserde = \"1\"\nengine = { git = \"https://h/e\", branch = \"main\" }\n[dev-dependencies]\nlocal = { path = \"../l\" }\n[target.'cfg(unix)'.build-dependencies]\ncc = '1'\n",
         "[workspace.dependencies]\na = { workspace = true }\n[dependencies.b]\nversion = \"2\"\n",
         "[[bin]]\nname = 'tool'\n[dependencies]\nserde.version = \"1\"\nserde.features = [\"derive\"]\n\"q.x\".path = '../q'\n[[bench]]\nharness = false\n",
     });
+    try shakedown.check(testing.allocator, {}, Manifest(&.{"Cargo.toml"}, .python).body, .{});
 }
 test "fuzz: pyproject.toml" {
-    try manifest(&.{"pyproject.toml"}, .python, &.{
+    try Manifest(&.{"pyproject.toml"}, .python).examples(&.{
         "[project]\nname = 'tool'\ndependencies = [\n 'requests>=2',\n 'mylib @ git+https://h/m.git@v1',\n]\n[project.optional-dependencies]\nx = ['y']\n",
         "[tool.poetry.dependencies]\npython = \"^3.11\"\nz = { path = \"../z\" }\n[dependency-groups]\ndev = ['pytest']\n",
         "[project]\ndependencies = ['a']\n[[tool.mypy.overrides]]\nmodule = 'x.*'\n[[tool.poetry.source]]\nname = 'm'\n",
     });
+    try shakedown.check(testing.allocator, {}, Manifest(&.{"pyproject.toml"}, .python).body, .{});
 }
 test "fuzz: go.mod" {
-    try manifest(&.{ "go.mod", "a.go" }, .go, &.{
+    try Manifest(&.{ "go.mod", "a.go" }, .go).examples(&.{
         "module example.com/bench\nrequire example.com/external v1.0.0\n",
         "module example.com/me/cli\n\ngo 1.22\n\nrequire (\n\tgithub.com/me/core v1.2.0 // indirect\n)\nreplace github.com/me/core => ../core\n",
     });
+    try shakedown.check(testing.allocator, {}, Manifest(&.{ "go.mod", "a.go" }, .go).body, .{});
 }
 test "fuzz: go.work" {
-    try manifest(&.{ "go.work", "a/go.mod" }, .go, &.{
+    try Manifest(&.{ "go.work", "a/go.mod" }, .go).examples(&.{
         "go 1.22\n\nuse (\n\t./a\n\t../b\n)\nreplace example.com/x v1.0.0 => ./x\n",
     });
+    try shakedown.check(testing.allocator, {}, Manifest(&.{ "go.work", "a/go.mod" }, .go).body, .{});
 }
 test "fuzz: .nimble" {
-    try manifest(&.{"pkg.nimble"}, .nim, &.{
+    try Manifest(&.{"pkg.nimble"}, .nim).examples(&.{
         "version = \"0.1.0\"\nrequires \"nim >= 2.0\", \"https://h/x#head\"\ntaskRequires \"test\", \"unittest2\"\nfeature \"x\":\n  requires \"y\"\n",
         "requires(\"a\")\nrequires someVar\n",
     });
+    try shakedown.check(testing.allocator, {}, Manifest(&.{"pkg.nimble"}, .nim).body, .{});
 }
 test "fuzz: pom.xml" {
-    try manifest(&.{"pom.xml"}, null, &.{
+    try Manifest(&.{"pom.xml"}, null).examples(&.{
         "<project><groupId>g</groupId><artifactId>a</artifactId><version>1</version><properties><v>2</v></properties><dependencies><dependency><groupId>x</groupId><artifactId>y</artifactId><version>${v}</version><scope>test</scope><optional>true</optional></dependency></dependencies></project>",
         "<?xml version=\"1.0\"?><!-- c --><project><dependencies><dependency><groupId>${missing}</groupId></dependency></dependencies></project>",
     });
+    try shakedown.check(testing.allocator, {}, Manifest(&.{"pom.xml"}, null).body, .{});
 }
 test "fuzz: build.gradle" {
-    try manifest(&.{"build.gradle"}, .groovy, &.{
+    try Manifest(&.{"build.gradle"}, .groovy).examples(&.{
         "dependencies {\n  implementation 'g:a:1'\n  testImplementation group: 'g', name: 'b', version: '2'\n  api project(':libs:x')\n  implementation \"g:c:$v\"\n}\n",
         "buildscript { dependencies { classpath 'g:p:1' } }\ndependencies { implementation libs.foo }\n",
     });
+    try shakedown.check(testing.allocator, {}, Manifest(&.{"build.gradle"}, .groovy).body, .{});
 }
 test "fuzz: build.gradle.kts" {
-    try manifest(&.{"build.gradle.kts"}, .kotlin, &.{
+    try Manifest(&.{"build.gradle.kts"}, .kotlin).examples(&.{
         "dependencies {\n    implementation(\"g:a:1\")\n    testImplementation(platform(\"g:bom:2\"))\n    `api`(project(\":x\"))\n}\n",
     });
+    try shakedown.check(testing.allocator, {}, Manifest(&.{"build.gradle.kts"}, .kotlin).body, .{});
 }
 test "fuzz: tsconfig.json" {
-    try manifest(&.{ "tsconfig.json", "src/a.ts" }, null, &.{
+    try Manifest(&.{ "tsconfig.json", "src/a.ts" }, null).examples(&.{
         "{\n  // comment\n  \"compilerOptions\": { \"baseUrl\": \".\", \"paths\": { \"@/*\": [\"src/*\"], }, },\n  /* block */ \"extends\": \"./base.json\",\n}\n",
         "{\"extends\": [\"./a.json\", \"./b.json\"], \"compilerOptions\": {\"paths\": {\"x\": [\"y\"]}}}",
     });
+    try shakedown.check(testing.allocator, {}, Manifest(&.{ "tsconfig.json", "src/a.ts" }, null).body, .{});
 }
 test "fuzz: jsconfig.json" {
-    try manifest(&.{ "jsconfig.json", "src/a.js" }, null, &.{
+    try Manifest(&.{ "jsconfig.json", "src/a.js" }, null).examples(&.{
         "{\"compilerOptions\":{\"baseUrl\":\"src\"}}",
     });
+    try shakedown.check(testing.allocator, {}, Manifest(&.{ "jsconfig.json", "src/a.js" }, null).body, .{});
 }
 
 test "fuzz: package names in import spellings" {
@@ -386,7 +411,8 @@ test "fuzz: package names in import spellings" {
             }
         }
     };
-    try property(Property.one, &.{ "@scope/pkg/sub", "node:fs", "requests.adapters.X", "::serde::de", "github.com/x/y/v2/pkg", "pkg/foo/bar", "com.google.common.collect.List", "" });
+    try Bytes(Property.one).examples(&.{ "@scope/pkg/sub", "node:fs", "requests.adapters.X", "::serde::de", "github.com/x/y/v2/pkg", "pkg/foo/bar", "com.google.common.collect.List", "" });
+    try shakedown.check(testing.allocator, {}, Bytes(Property.one).body, .{});
 }
 
 test "fuzz: Zig test context changes kinds only" {
@@ -422,11 +448,12 @@ test "fuzz: Zig test context changes kinds only" {
             try testing.expect(total.eql(.fromRaw(0)));
         }
     };
-    try property(Property.one, &.{
+    try Bytes(Property.one).examples(&.{
         "const b = @import(\"b.zig\");\npub fn run() void { b.go(); }\ntest { _ = @import(\"c.zig\"); }\n",
         "const builtin = @import(\"builtin\");\nconst c = @import(\"c.zig\");\nfn helper() void { _ = c; }\npub const T = if (builtin.is_test) @import(\"b.zig\") else struct {};\ntest { helper(); }\n",
         "const Self = @This();\nconst b = @import(\"b.zig\");\nx: u8,\npub fn f(s: Self) void { s.g(); }\nfn g(_: Self) void { _ = b; }\ntest \"g\" { _ = @import(\"b.zig\").T; }\n",
     });
+    try shakedown.check(testing.allocator, {}, Bytes(Property.one).body, .{});
 }
 
 // A word followed by an empty string and one more token read the string's
@@ -434,9 +461,10 @@ test "fuzz: Zig test context changes kinds only" {
 /// Words written hard against pieces a lexer skips (comments, text blocks, Nim's nested block
 /// comments) come out as word tokens, in order, each at its offset: a skipped piece ends exactly
 /// where it closes, never a byte later or sooner. Unlike the properties above, the answer is
-/// known before the lexer runs: the input is made from the words and pieces.
-fn checkSkipped(comptime syntax: lexer.Syntax, comptime pieces: []const []const u8) !void {
-    const Any = struct {
+/// known before the lexer runs: the input is made from the words and pieces. Each test hands
+/// `body` to `shakedown.check` in its own body.
+fn Skipped(comptime syntax: lexer.Syntax, comptime pieces: []const []const u8) type {
+    return struct {
         fn body(_: void, c: *shakedown.Case) anyerror!void {
             const a = c.gpa;
             var text: std.ArrayList(u8) = .empty;
@@ -467,7 +495,6 @@ fn checkSkipped(comptime syntax: lexer.Syntax, comptime pieces: []const []const 
             try testing.expectEqual(words.items.len, found);
         }
     };
-    try shakedown.check(testing.allocator, {}, Any.body, .{});
 }
 
 // Cargo dependencies written in each form Cargo takes (a version string, an inline table with a
@@ -572,12 +599,12 @@ test "fuzz: JSONC reads every string as written, between comments and trailing c
 }
 
 test "fuzz: each lexer ends a piece it skips where the piece closes" {
-    try checkSkipped(.c, &.{ "/* a b */", "/**/", "// line\n" });
-    try checkSkipped(.rust, &.{ "/* a */", "/* outer /* inner */ still */", "// line\n" });
-    try checkSkipped(.java, &.{ "/* a */", "// line\n", "\"\"\"\nblock \"q\" \\\"\"\"\n text\n\"\"\"" });
-    try checkSkipped(.kotlin, &.{ "/* outer /* inner */ */", "\"\"\"\nraw\n\"\"\"" });
-    try checkSkipped(.nim, &.{ "#[ a ]#", "#[ outer #[ inner ]# still ]#", "##[ doc ]##", "# line\n" });
-    try checkSkipped(.python, &.{ "# line\n", "#\n" });
+    try shakedown.check(testing.allocator, {}, Skipped(.c, &.{ "/* a b */", "/**/", "// line\n" }).body, .{});
+    try shakedown.check(testing.allocator, {}, Skipped(.rust, &.{ "/* a */", "/* outer /* inner */ still */", "// line\n" }).body, .{});
+    try shakedown.check(testing.allocator, {}, Skipped(.java, &.{ "/* a */", "// line\n", "\"\"\"\nblock \"q\" \\\"\"\"\n text\n\"\"\"" }).body, .{});
+    try shakedown.check(testing.allocator, {}, Skipped(.kotlin, &.{ "/* outer /* inner */ */", "\"\"\"\nraw\n\"\"\"" }).body, .{});
+    try shakedown.check(testing.allocator, {}, Skipped(.nim, &.{ "#[ a ]#", "#[ outer #[ inner ]# still ]#", "##[ doc ]##", "# line\n" }).body, .{});
+    try shakedown.check(testing.allocator, {}, Skipped(.python, &.{ "# line\n", "#\n" }).body, .{});
 }
 
 test "Rust recovery reads a word before an empty string" {
