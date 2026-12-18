@@ -19,7 +19,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Changed
 
 - Pins aegis 0.5.0, xenoglyph 0.6.2, sweep 0.4.2 and glint 0.9.0.
-- Development on preflight 67c59be, and the workflow generated for its ci, release and nightly tiers.
+- Development on preflight 5c92696, and the workflow generated for its ci, release and nightly tiers.
 - Requires Zig 0.17.1 (`minimum_zig_version`), the family's Zig.
 
 ## [0.4.0] - 2026-11-25
