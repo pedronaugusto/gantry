@@ -1,4 +1,5 @@
 {
+  "site": {"description": "What depends on what in a codebase: imports across six languages, manifests, layers, cycles and layer rules, in Zig", "category": "development", "license": "MIT"},
   "policy": "family",
   "sources": [
     "src"
