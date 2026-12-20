@@ -16,8 +16,8 @@
         },
 
         .glint = .{
-            .url = "git+https://github.com/pedronaugusto/glint?ref=v0.9.0#d7168504ece4626c99044a8623c8195d3883f25d",
-            .hash = "glint-0.9.0-3jcpoT50GgBRo_wtmnRUrY4zqAJia_xEJMUOZ7ZezwDu",
+            .url = "git+https://github.com/pedronaugusto/glint?ref=v0.9.1#0717910c4c7ea10ea916ad25d27c28114d83dcee",
+            .hash = "glint-0.9.1-3jcpofyAGgA_mmq3dfIwDhjXnodxUIX8Ez0Zw_a7Uv8e",
             .lazy = true,
         },
         .xenoglyph = .{
@@ -27,8 +27,8 @@
     },
     .dev_dependencies = .{
         .preflight = .{
-            .url = "git+https://github.com/pedronaugusto/preflight#26bfa6239032fe0b7c44d8a772513d3bf41f0380",
-            .hash = "preflight-0.20.0-LX1ZwlW-NABJ78mIgRFGA04cZ21p2DiC5jBBQLR9-hWW",
+            .url = "git+https://github.com/pedronaugusto/preflight?ref=v0.21.1#9fa85f2103e2c0b1c93c55dd5b777087f81f586a",
+            .hash = "preflight-0.21.1-LX1ZwiKnNgC1MKg8ZPLQHXlIT85HX-Z9S0Z4Qg67sQtt",
         },
 
         .shakedown = .{
