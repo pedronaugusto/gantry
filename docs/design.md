@@ -16,6 +16,9 @@
   (`src/lang/room.zig`), since a list spells its prefix once and names it with
   every member. A source or Markdown file past it is `SourceTooLarge`, a Maven
   dependency unsupported; a table's name is stored once for its declarations.
+- No reader's call stack grows with a file's nesting. Lexers and recovery keep
+  explicit stacks; `build.zig.zon` goes to std's recursive parser only after a
+  token pass holds its braces to 128 deep.
 - A scan's recovery slots correspond one to one with graph paths. Cached data
   belongs to graph storage; temporary read and resolution buffers do not escape.
 - Progress changes clear the previous byte offset. Diagnostic failure data is

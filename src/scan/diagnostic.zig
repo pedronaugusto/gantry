@@ -71,7 +71,7 @@ pub const Diagnostics = struct {
 /// given; the single-file readers (`imports`, `manifests.parse`) return these.
 pub const FileError = error{
     /// Dependency declarations or a Go module or workspace file that are not
-    /// well formed.
+    /// well formed, or a `build.zig.zon` nested more than 128 deep.
     InvalidManifest,
     /// A JS/TS config that is not JSON with comments.
     SyntaxError,

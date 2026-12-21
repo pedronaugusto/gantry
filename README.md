@@ -115,7 +115,9 @@ a scan because resolution can read a file more than once.
 A null reader result records the path in `graph.unread()`. A selected file whose bytes
 are not valid for the format it is read as (a manifest or config that does not parse, a
 literal with an undefined escape, a Go `//go:build` line that is not a constraint), or
-whose lists name far more than the file holds, is a record in `graph.invalid()`, with its path, phase and `FileError` cause, and gives the
+that passes a limit (a source or Markdown file whose lists name far more than it holds, a
+`build.zig.zon` nested more than 128 deep), is a record in `graph.invalid()`, with its
+path, phase and `FileError` cause, and gives the
 scan nothing from that phase: a Go file with a bad constraint is in no package, a broken
 config is as if absent, and the scan goes on. A caller that wants such a scan to fail
 checks that list. A scan fails, with no partial graph, only with a `ScanError` (a selected
@@ -210,8 +212,9 @@ files. Manifest declarations from `build.zig.zon`, `package.json`, `Cargo.toml`,
 (`manifests.names`) and `.nimble` files (`manifests.extensions`) remain separate from file
 edges. A Maven `${property}` resolves through the same file's literal properties and
 project coordinates, and an `<optional>` dependency is optional unless its scope is `test`. Gradle declarations are read when literal. A declaration a reader
-cannot read, such as a Gradle version catalog entry, an interpolated coordinate or a
-`requires` with a computed argument, declares nothing and appears in `graph.unsupported()`.
+cannot read, such as a Gradle version catalog entry, an interpolated coordinate, a
+`requires` with a computed argument or a Maven dependency whose properties expand far past
+the file's length, declares nothing and appears in `graph.unsupported()`.
 A declaration's `scope()` is runtime, development, optional or build, read from its
 manifest's own groups; a `go.mod` requirement marked `// indirect` is in group
 `indirect`. Its `origin` is registry, local, remote or workspace, taken from
