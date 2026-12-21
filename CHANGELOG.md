@@ -31,6 +31,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A Go import that is no path inside its module (`m//pkg`, `m/../x`, a backslash) is an unresolved reference. It failed the whole scan with `error.InvalidPath`, or resolved to a package outside the module.
 - A `require` or `import()` after a ternary's `?`, a `??` or a spread's `...` is recovered, as is a Python loader call after `...` and a Rust crate path after `..`. Each was taken for a member of what stands before it and left out, with no unsupported record.
 - A JavaScript regular expression after `[`, `=>` or a binary operator is read as one, and a `/` after a template literal or closing a JSX tag as none. A backtick or quote inside such an expression opened a literal that hid the imports after it.
+- A JavaScript or TypeScript import of `.` or `..` names the importer's folder or its parent, by the index file there, as Node and TypeScript resolve it. It was unresolved, or resolved against a config's `baseUrl`.
 
 ## [0.5.0] - 2026-12-18
 

@@ -87,10 +87,15 @@ fn file(c: anytype, root: []const u8, name: []const u8) !?[]const u8 {
     if (std.mem.eql(u8, ext, ".cjs")) return c.candidate(root, name[0 .. name.len - 4], &.{ ".cts", ".d.cts", ".cjs" });
     return c.candidate(root, name, &.{ "", ".ts", ".tsx", ".d.ts", ".js", ".jsx", ".mts", ".d.mts", ".mjs", ".cts", ".d.cts", ".cjs", "/index.ts", "/index.tsx", "/index.d.ts", "/index.js", "/index.jsx" });
 }
+/// Whether `name` starts at the importer's folder, `.` and `..` alone too:
+/// they name a folder, by its index file.
+fn relative(name: []const u8) bool {
+    return std.mem.eql(u8, name, ".") or std.mem.eql(u8, name, "..") or std.mem.startsWith(u8, name, "./") or std.mem.startsWith(u8, name, "../");
+}
 pub fn resolve(c: anytype, from: []const u8, spec: Spec) types.ResolveError![]const []const u8 {
     const name = spec.name;
     var target: ?[]const u8 = null;
-    if (std.mem.startsWith(u8, name, "./") or std.mem.startsWith(u8, name, "../")) {
+    if (relative(name)) {
         target = try file(c, p.dir(from), name);
     } else if (tsconfig_module.nearest(c.ts_configs, from)) |cfg| {
         var best: ?tsconfig_module.Mapping = null;

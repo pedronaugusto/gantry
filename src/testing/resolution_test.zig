@@ -81,6 +81,27 @@ test "JS resolution extensions directory index emitted TS paths and packages" {
     try f.edge(&graph, "app.ts", "b.ts", .import, 1);
     try f.edge(&graph, "app.ts", "dir/index.js", .import, 1);
 }
+test "JS imports of . and .. name the importer's folder and its parent, whatever a config maps" {
+    var graph = try (f.Fixture{ .items = &.{
+        .{ .path = "src/a/b.ts", .text = "import { x } from '..'; import y = require('.'); export * from '../..';" },
+        .{ .path = "src/a/index.ts" },
+        .{ .path = "src/index.ts" },
+        .{ .path = "index.ts" },
+        .{ .path = "app/tsconfig.json", .text = "{\"compilerOptions\": {\"baseUrl\": \"lib\", \"paths\": {\"*\": [\"*\"]}}}" },
+        .{ .path = "app/web/page/view.ts", .text = "import '..'; import '.';" },
+        .{ .path = "app/web/page/index.ts" },
+        .{ .path = "app/web/index.ts" },
+        .{ .path = "app/lib/index.ts" },
+        .{ .path = "app/index.ts" },
+    } }).scan(a, .{ .manifests = false });
+    defer graph.deinit();
+    try f.edge(&graph, "src/a/b.ts", "src/index.ts", .import, 1);
+    try f.edge(&graph, "src/a/b.ts", "src/a/index.ts", .import, 1);
+    try f.edge(&graph, "src/a/b.ts", "index.ts", .import, 1);
+    try f.edge(&graph, "app/web/page/view.ts", "app/web/index.ts", .import, 1);
+    try f.edge(&graph, "app/web/page/view.ts", "app/web/page/index.ts", .import, 1);
+    try eq(5, graph.edges().len);
+}
 test "Python source roots relative parents and package initializer dependencies" {
     var graph = try (f.Fixture{ .items = &.{
         .{ .path = "src/pkg/child/main.py", .text = "import pkg.util\nfrom .. import util\nfrom . import helper\nfrom .... import outside" },
