@@ -255,6 +255,21 @@ test "JS regex after control flow and nested template expressions" {
     , &.{ "./yes", "./nested" });
 }
 
+test "a JS regex starts wherever an operand does, and nowhere a division can" {
+    try check(.javascript,
+        \\const escapes = [/`/g, /"/];
+        \\const quoted = s => /`/.test(s);
+        \\const spelled = '^' + /`/.source;
+        \\require('./after');
+    , &.{"./after"});
+    try check(.javascript,
+        \\let n = 4; n++ / 2; require('./a'); n-- / 2; require('./b');
+        \\const m = `4` / 2; require('./c'); const k = list[0] / 2; require('./d');
+        \\const view = <p>text</p>; require('./e');
+        \\const tag = <A x={1} />; require('./f');
+    , &.{ "./a", "./b", "./c", "./d", "./e", "./f" });
+}
+
 test "prefixed C++ and Rust byte raw strings keep embedded syntax inert" {
     try check(.c,
         \\auto s = u8R"tag("quote"

@@ -58,6 +58,7 @@ fn tokenize(comptime lang: Syntax, comptime newlines: bool, gpa: std.mem.Allocat
                 }
                 if (text[i] == '`') {
                     i += 1;
+                    regex_allowed = false;
                     break;
                 }
                 if (text[i] == '$' and i + 1 < text.len and text[i + 1] == '{') {
@@ -74,7 +75,7 @@ fn tokenize(comptime lang: Syntax, comptime newlines: bool, gpa: std.mem.Allocat
             i = end;
             continue;
         }
-        if (lang == .javascript and c == '/' and regex_allowed) {
+        if (lang == .javascript and c == '/' and regex_allowed and !tagEnd(text, start, out.list.items)) {
             if (seen) |observer| if (observer.boundary) |boundary| boundary(observer);
             i += 1;
             var bracket = false;
@@ -121,7 +122,7 @@ fn tokenize(comptime lang: Syntax, comptime newlines: bool, gpa: std.mem.Allocat
         try out.push(gpa, .{ .kind = .punctuation, .text = text[start..i], .offset = start, .end = i });
         if (seen) |observer| if (observer.punctuation) try observer.token(observer, out.list.items);
         if (lang == .javascript) {
-            regex_allowed = std.mem.findScalar(u8, "=(:,;!&|?{}", c) != null;
+            regex_allowed = operandAfter(text, start);
             if (c == '(') {
                 try controls.append(gpa, control_pending);
                 control_pending = false;
@@ -186,6 +187,24 @@ const js_words = std.StaticStringMap(enum { control, operand, other }).initCompt
     .{ "await", .operand },  .{ "typeof", .operand },     .{ "void", .operand },   .{ "delete", .operand },
     .{ "in", .operand },     .{ "instanceof", .operand },
 });
+/// Whether a `/` after the JavaScript punctuation at `i` starts a regular
+/// expression: an operand follows an opening bracket, a separator, an
+/// operator or an arrow. The second of `++` or `--` can close an operand
+/// (`n++ / 2`), and a `<` or `>` of its own can be a tag's.
+fn operandAfter(text: []const u8, i: usize) bool {
+    const before = if (i > 0) text[i - 1] else 0;
+    return switch (text[i]) {
+        '(', '[', '{', '}', ',', ';', ':', '?', '=', '!', '&', '|', '^', '~', '*', '%' => true,
+        '+', '-' => before != text[i],
+        '>' => before == '=',
+        else => false,
+    };
+}
+/// Whether the `/` at `i` closes a JSX tag, `<A x={1} />`: a `}` alone could
+/// end a block, which a regular expression may follow.
+fn tagEnd(text: []const u8, i: usize, before: []const Token) bool {
+    return i + 1 < text.len and text[i + 1] == '>' and before.len > 0 and before[before.len - 1].is("}");
+}
 /// Name bytes, and whitespace other than the newline a stream can keep,
 /// by table: the scan loop asks for every byte.
 const words = blk: {
