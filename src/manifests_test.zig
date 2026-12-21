@@ -222,6 +222,28 @@ test "ZON validates the whole document before extracting declarations" {
     }) |text| try std.testing.expectError(error.InvalidManifest, g.manifests.parse(arena.allocator(), "build.zig.zon", text));
 }
 
+test "ZON nested past its bound is an invalid manifest, whatever nests it" {
+    var arena: std.heap.ArenaAllocator = .init(a);
+    defer arena.deinit();
+    const aa = arena.allocator();
+    var text: std.ArrayList(u8) = .empty;
+    for ([_][]const u8{ ".{", ".{ .x = ", ".{ 1, ", "-", "- ", "(", "!", "?", "try ", "a{", "if (a) ", "[1]" }) |unit| {
+        text.clearRetainingCapacity();
+        for (0..500_000) |_| try text.appendSlice(aa, unit);
+        try std.testing.expectError(error.InvalidManifest, g.manifests.parse(aa, "build.zig.zon", text.items));
+    }
+    // Within the bound, a value nests as it likes, and siblings add no depth.
+    var deep: std.ArrayList(u8) = .empty;
+    try deep.appendSlice(aa, ".{ .dependencies = .{ .x = .{ .path = \"x\" } }, .note = ");
+    for (0..127) |_| try deep.appendSlice(aa, ".{ .n = ");
+    try deep.appendSlice(aa, "-1");
+    for (0..127) |_| try deep.appendSlice(aa, " }");
+    try deep.appendSlice(aa, ", .list = .{");
+    for (0..200) |_| try deep.appendSlice(aa, " .{},");
+    try deep.appendSlice(aa, " } }");
+    try dep(try g.manifests.parse(aa, "build.zig.zon", deep.items), "x", "x");
+}
+
 test "ZON rejects malformed dependency field shapes" {
     var arena: std.heap.ArenaAllocator = .init(a);
     defer arena.deinit();

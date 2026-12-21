@@ -35,7 +35,8 @@ pub const ReadError = error{ InvalidManifest, InvalidEscape, UnsupportedManifest
 pub const ParseError = ReadError;
 /// `arena` must be an arena: parser workspaces and strings share its lifetime.
 /// Returned declarations borrow text or that arena; parse does not own either.
-/// ZON validates the whole document and reads only the root struct dependencies.
+/// ZON validates the whole document, its braces nested at most 128 deep, and
+/// reads only the root struct dependencies.
 /// Invalid ZON or dependency shapes return InvalidManifest, with no partial result.
 pub fn parse(arena: std.mem.Allocator, path: []const u8, text: []const u8) ParseError![]const t.Dependency {
     return (try read(arena, path, text)).dependencies;
@@ -102,12 +103,39 @@ fn npmOrigin(s: []const u8) t.Dependency.Origin {
 fn place(s: []const u8) bool {
     return std.mem.findScalar(u8, s, '/') != null or std.mem.startsWith(u8, s, "git") or std.mem.startsWith(u8, s, "file:") or std.mem.startsWith(u8, s, "github:") or std.mem.startsWith(u8, s, "workspace:");
 }
+/// The deepest a ZON manifest's braces nest.
+const max_zon_depth = 128;
+/// Whether std's parser reads `source` within a bounded call stack: it
+/// recurses once for each nested expression. ZON nests by its braces alone,
+/// which are counted here, and has no other token an expression opens with
+/// (a keyword, a parenthesis, an operator but a number's one `-`).
+fn zonBounded(source: [:0]const u8) bool {
+    var tokens: std.zig.Tokenizer = .init(source);
+    var depth: usize = 0;
+    var negated = false;
+    while (true) {
+        const tag = tokens.next().tag;
+        switch (tag) {
+            .eof => return true,
+            .l_brace => {
+                if (depth == max_zon_depth) return false;
+                depth += 1;
+            },
+            .r_brace => depth -|= 1,
+            .minus => if (negated) return false,
+            .period, .comma, .equal, .identifier, .number_literal, .char_literal, .string_literal, .multiline_string_literal_line => {},
+            else => return false,
+        }
+        negated = tag == .minus;
+    }
+}
 fn zon(gpa: std.mem.Allocator, path: []const u8, text: []const u8, out: *std.ArrayList(t.Dependency)) ReadSupportedError!void {
     // Zig source is UTF-8, and std's literal parsing reads past a sequence cut
     // short (`'\xc3'` panics in `std.zig.parseCharLiteral`, Zig 0.17.0).
     if (!std.unicode.utf8ValidateSlice(text)) return error.InvalidManifest;
     const source = try gpa.dupeSentinel(u8, text, 0);
     defer gpa.free(source);
+    if (!zonBounded(source)) return error.InvalidManifest;
     var ast = try std.zig.Ast.parse(gpa, source, .{ .mode = .zon });
     defer ast.deinit(gpa);
     if (ast.errors.len != 0) return error.InvalidManifest;

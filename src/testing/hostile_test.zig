@@ -42,6 +42,8 @@ const cases = [_]Case{
     .{ .path = "pyproject.toml", .head = "[project]\ndependencies = [", .unit = "{" },
     .{ .path = "go.mod", .head = "module x\n", .unit = "require " },
     .{ .path = "x.nimble", .unit = "requires " },
+    .{ .path = "build.zig.zon", .unit = ".{" },
+    .{ .path = "build.zig.zon", .head = ".{ .x = ", .unit = "-" },
     .{ .path = "tsconfig.json", .unit = "{\"extends\":" },
 };
 

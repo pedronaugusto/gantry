@@ -18,6 +18,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed
 
 - A `Cargo.toml` or `pyproject.toml` whose brackets do not match in kind (`dependencies = [}`), or whose key holds one, is `error.InvalidManifest`, whatever the brackets' count.
+- A `build.zig.zon` nested more than 128 deep is `error.InvalidManifest`, so reading one takes a bounded call stack whatever its bytes.
 
 ## [0.5.0] - 2026-12-18
 
