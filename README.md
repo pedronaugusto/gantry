@@ -275,7 +275,8 @@ paths with no dot in their first element, Zig's `std`, `builtin` and `root`, Nim
 standard modules and `std/`, and the JDK's packages. Findings are `undeclared` imports,
 with the reference, the package and the manifest, once per file and package (an import
 that resolves to a selected file is never undeclared, but it does use its declaration, as a
-Go `replace` or a Zig path module does), and
+Go `replace` or a Zig path module does; nor is an import of the manifest's own package,
+as a crate's integration tests import its library), and
 `unused` declarations of the rule's scopes (runtime by default), with the declaration,
 for manifests that govern a source file the rule covers. A Go `indirect` requirement,
 Nimble's `nim` and a Gradle or Maven workspace project are never unused. An import whose

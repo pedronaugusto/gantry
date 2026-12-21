@@ -311,8 +311,10 @@ pub fn walk(gpa: std.mem.Allocator, io: std.Io, dir: std.Io.Dir, context: anytyp
     return PathStore.owner(result);
 }
 
-/// Module identities, workspaces and dependency declarations, in path order.
+/// Module identities, workspaces, dependency declarations and the packages
+/// that make them, in path order.
 fn readManifests(w: std.mem.Allocator, arena: std.mem.Allocator, g: *Graph, options: Options, reader: anytype, scratch: *std.heap.ArenaAllocator, progress: *diagnostics.Progress, modules: *std.ArrayList(resolver.GoModule), workspaces: *std.ArrayList(config_module.Workspace), deps: *std.ArrayList(Dependency), unsupported: *std.ArrayList(t.UnsupportedReference)) !void {
+    var packages: std.ArrayList(Graph.Package) = .empty;
     for (g.paths) |p| {
         const is_mod = std.mem.eql(u8, path.base(p), "go.mod");
         const is_work = std.mem.eql(u8, path.base(p), "go.work");
@@ -343,8 +345,10 @@ fn readManifests(w: std.mem.Allocator, arena: std.mem.Allocator, g: *Graph, opti
             }
             for (declared.unsupported) |record| try unsupported.append(arena, .{ .from = p, .offset = record.offset, .expression = record.expression });
             for (declared.dependencies) |dep| try deps.append(arena, .{ .manifest = p, .name = try arena.dupe(u8, dep.name), .source = try arena.dupe(u8, dep.source), .requirement = try arena.dupe(u8, dep.requirement), .group = try arena.dupe(u8, dep.group), .origin = dep.origin });
+            if (declared.name) |name| try packages.append(arena, .{ .manifest = p, .name = try arena.dupe(u8, name) });
         }
     }
+    g.packages = try packages.toOwnedSlice(arena);
 }
 
 /// Recover sources after language indexes are complete; read buffers stay local.

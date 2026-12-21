@@ -9,6 +9,7 @@ const t = @import("../types.zig");
 const p = @import("../path.zig");
 const engine = @import("check.zig");
 const builtins = @import("../builtins.zig");
+const store = @import("../graph/Storage.zig");
 const languageOf = options_module.languageOf;
 
 pub const Ecosystem = enum {
@@ -137,6 +138,27 @@ fn named(e: Ecosystem, dep: t.Dependency, package: []const u8) bool {
         else => false,
     };
 }
+/// Whether `dep` is the package an import names: `package`, or `alias`
+/// where the rule's `names` spells it otherwise.
+fn provides(e: Ecosystem, dep: t.Dependency, package: []const u8, alias: ?[]const u8) bool {
+    return if (alias) |name| named(e, dep, name) else declares(e, dep, package);
+}
+/// Whether an import is of the package one of `manifests` is of, as a
+/// library's integration tests and a program beside it import the library.
+/// `packages` holds each manifest's own package name.
+fn itself(e: Ecosystem, packages: *const std.StringHashMapUnmanaged([]const u8), manifests: []const []const u8, package: []const u8, alias: ?[]const u8) bool {
+    for (manifests) |manifest| {
+        const name = packages.get(manifest) orelse continue;
+        if (!provides(e, .{ .manifest = manifest, .name = name }, package, alias)) continue;
+        if (e != .go) return true;
+        // A module inside this one is another, which Go needs required.
+        var others = packages.iterator();
+        while (others.next()) |other| {
+            if (other.value_ptr.len > name.len and e.manifest(p.base(other.key_ptr.*)) and within(package, other.value_ptr.*, '/')) break;
+        } else return true;
+    }
+    return false;
+}
 fn within(inner: []const u8, outer: []const u8, separator: u8) bool {
     return outer.len > 0 and std.mem.startsWith(u8, inner, outer) and (inner.len == outer.len or inner[outer.len] == separator);
 }
@@ -226,6 +248,8 @@ pub fn check(arena: std.mem.Allocator, g: anytype, rule: engine.DependencyRule, 
         try runs.put(arena, dep.manifest, .{ start, i + 1 });
         start = i + 1;
     };
+    var packages: std.StringHashMapUnmanaged([]const u8) = .empty;
+    for (store.get(g.*).packages) |package| try packages.put(arena, package.manifest, package.name);
     const used = try arena.alloc(bool, deps.len);
     @memset(used, false);
     // Manifests that govern a source file of theirs the rule covers.
@@ -260,8 +284,7 @@ pub fn check(arena: std.mem.Allocator, g: anytype, rule: engine.DependencyRule, 
             // Go: only the longest module path that holds the package.
             var longest: ?usize = null;
             for (run[0]..run[1]) |i| {
-                const hit = if (alias) |name| named(e, deps[i], name) else declares(e, deps[i], package);
-                if (!hit) continue;
+                if (!provides(e, deps[i], package, alias)) continue;
                 found = true;
                 if (e != .go) {
                     used[i] = true;
@@ -270,6 +293,7 @@ pub fn check(arena: std.mem.Allocator, g: anytype, rule: engine.DependencyRule, 
             if (longest) |i| used[i] = true;
         }
         if (found or ref.resolved or !rule.undeclared or ignored(ignore, package) or (alias != null and ignored(ignore, alias.?))) continue;
+        if (itself(e, &packages, manifests, package, alias)) continue;
         // Once per file and package: a `from` import spells several names.
         const key = try arena.print("{s}\x00{s}", .{ ref.from, package });
         if ((try reported.getOrPut(arena, key)).found_existing) continue;

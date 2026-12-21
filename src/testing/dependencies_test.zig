@@ -99,6 +99,53 @@ test "Zig, Nim and Java imports join their manifests" {
     try expectFindings(&graph, .{ .name = "deps", .from = "j/**", .names = &.{.{ .import = "com.google.common", .package = "guava" }}, .ignore = &.{"javax.*"} }, &.{}, &.{});
 }
 
+test "a manifest's own package is never undeclared, by the name its ecosystem imports it" {
+    var graph = try (f.Fixture{ .items = &.{
+        .{ .path = "c/Cargo.toml", .text = "[package]\nname = \"my-tool\"\n[dependencies]\nserde = \"1\"\n" },
+        .{ .path = "c/src/lib.rs", .text = "pub fn run() {}" },
+        .{ .path = "c/src/main.rs", .text = "use my_tool::run; use serde::Serialize; fn main() { run(); my_tool::run(); }" },
+        .{ .path = "c/tests/it.rs", .text = "use my_tool::run; use other::thing;" },
+        // The library's name is what is imported, before or after the package's.
+        .{ .path = "l/Cargo.toml", .text = "[lib]\nname = \"engine\"\n[package]\nname = \"engine-rs\"\n[[bin]]\nname = \"tool\"\n" },
+        .{ .path = "l/tests/it.rs", .text = "use engine::run; use engine_rs::run; use tool::run;" },
+        .{ .path = "w/package.json", .text = "{\"name\":\"@me/ui\",\"exports\":{\"./button\":\"./button.js\"}}" },
+        .{ .path = "w/test/a.ts", .text = "import a from '@me/ui/button'; import b from '@me/other';" },
+        // Node lets a package import itself only through `exports`.
+        .{ .path = "x/package.json", .text = "{\"name\":\"app\"}" },
+        .{ .path = "x/a.ts", .text = "import a from 'app';" },
+        .{ .path = "y/pyproject.toml", .text = "[project]\nname = 'My-Pkg'\n[tool.poetry]\nname = 'numpy'\n" },
+        .{ .path = "y/tests/t.py", .text = "import my_pkg.core\nimport numpy\n" },
+        .{ .path = "o/pyproject.toml", .text = "[tool.poetry]\nname = 'poem'\n" },
+        .{ .path = "o/tests/t.py", .text = "import poem\nimport numpy\n" },
+        .{ .path = "g/go.mod", .text = "module example.org/app\n" },
+        .{ .path = "g/main.go", .text = "package main\nimport (\n\"example.org/app/gen\"\n\"example.org/application\"\n\"example.org/app/nested/x\"\n)\n" },
+        // A module inside another is one the outer must require.
+        .{ .path = "g/nested/go.mod", .text = "module example.org/app/nested\n" },
+        .{ .path = "z/build.zig.zon", .text = ".{ .name = .visor, .version = \"0.0.0\", .paths = .{\"\"} }" },
+        .{ .path = "z/examples/a.zig", .text = "const v = @import(\"visor\"); const l = @import(\"lookout\");" },
+        .{ .path = "n/tool.nimble", .text = "version = \"1.0\"\n" },
+        .{ .path = "n/tests/t.nim", .text = "import tool, pkg/tool/sub, baz\n" },
+        // A Maven group is its organisation's, whose other packages are declared.
+        .{ .path = "j/pom.xml", .text = "<project><groupId>org.me</groupId><artifactId>app</artifactId></project>" },
+        .{ .path = "j/src/A.java", .text = "package org.me.app;\nimport org.me.lib.B;\n" },
+    } }).scan(a, .{});
+    defer graph.deinit();
+    for ([_]struct { []const u8, []const []const u8 }{
+        .{ "c/**", &.{"other"} },
+        .{ "l/**", &.{ "engine_rs", "tool" } },
+        .{ "w/**", &.{"@me/other"} },
+        .{ "x/**", &.{"app"} },
+        .{ "y/**", &.{"numpy"} },
+        .{ "o/**", &.{"numpy"} },
+        .{ "g/**", &.{ "example.org/application", "example.org/app/nested/x" } },
+        .{ "z/**", &.{"lookout"} },
+        .{ "n/**", &.{"baz"} },
+        .{ "j/**", &.{"org.me.lib"} },
+    }) |case| try expectFindings(&graph, .{ .name = "deps", .from = case[0] }, case[1], &.{});
+    // A `names` entry can lead to the package too.
+    try expectFindings(&graph, .{ .name = "deps", .from = "l/**", .names = &.{.{ .import = "tool", .package = "engine" }} }, &.{"engine_rs"}, &.{});
+}
+
 test "a dependency rule needs the manifests a scan read" {
     var graph = try (f.Fixture{ .items = &.{
         .{ .path = "package.json", .text = "{\"dependencies\":{\"lodash\":\"1\"}}" },

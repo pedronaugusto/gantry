@@ -15,8 +15,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   is in a release's `site.json`.
 - Development on preflight 0.21.1, the workflow generated for it. ci/workflow.json gives the Linux release legs' measured seconds (`legs_seconds`, from the latest nightly) in place of `release_legs`, which preflight 0.21 refuses; each tier folds the legs into the fewest jobs they fit.
 
+### Added
+
+- `manifests.Declarations.name`: what an import of the manifest's own package names it by (a crate's library, an npm package with `exports`, a Python project, a Go module, a ZON or Nimble package), null for Maven and Gradle.
+
 ### Fixed
 
+- A dependency rule never reports a package's import of itself as `undeclared`: `use mytool::run` in a crate's `tests/` or beside its library, a Go module's own path, a package's own name in the others.
 - A `Cargo.toml` or `pyproject.toml` whose brackets do not match in kind (`dependencies = [}`), or whose key holds one, is `error.InvalidManifest`, whatever the brackets' count.
 - A `build.zig.zon` nested more than 128 deep is `error.InvalidManifest`, so reading one takes a bounded call stack whatever its bytes.
 - `build.notification` reads a frame of any allowed length through a reader with any buffer, none included. A build that failed to configure is `error.BuildConfigurationFailed` before its errors are read, and an error releases a path already read.

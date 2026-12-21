@@ -22,6 +22,12 @@ pub fn supported(path: []const u8) bool {
 /// What a manifest declares, and the declarations it spells in a form that
 /// is not read: each record's offset starts the construct.
 pub const Declarations = struct {
+    /// What an import of the manifest's own package names it by: Cargo's
+    /// `[lib]` name or else the package's, npm's `name` where `exports` lets
+    /// the package import itself, PEP 621's or Poetry's name, the Go module
+    /// path, the ZON name, the `.nimble` file's own name. Null when it gives
+    /// none, and for Maven and Gradle, whose group other packages share.
+    name: ?[]const u8 = null,
     dependencies: []const t.Dependency,
     unsupported: []const t.UnsupportedReference,
 };
@@ -51,16 +57,18 @@ pub fn readSupported(arena: std.mem.Allocator, path: []const u8, text: []const u
     aegis.assert.invariant(supported(path), "readSupported reads a path supported takes");
     var out: std.ArrayList(t.Dependency) = .empty;
     var unsupported: std.ArrayList(t.UnsupportedReference) = .empty;
+    var own: ?[]const u8 = null;
     const name = p.base(path);
     if (std.mem.eql(u8, name, "package.json")) {
-        try json(arena, path, text, &out);
+        own = try json(arena, path, text, &out);
     } else if (std.mem.eql(u8, name, "build.zig.zon")) {
-        try zon(arena, path, text, &out);
+        own = try zon(arena, path, text, &out);
     } else if (std.mem.eql(u8, name, "go.mod")) {
-        try goMod(arena, path, text, &out);
+        own = try goMod(arena, path, text, &out);
     } else if (std.mem.eql(u8, name, "Cargo.toml") or std.mem.eql(u8, name, "pyproject.toml")) {
-        try toml(arena, path, text, &out);
+        own = try toml(arena, path, text, &out);
     } else if (std.mem.endsWith(u8, name, ".nimble")) {
+        own = name[0 .. name.len - ".nimble".len];
         try nimble_module.parse(arena, path, text, &out, &unsupported);
     } else if (std.mem.eql(u8, name, "pom.xml")) {
         try maven_module.parse(arena, path, text, &out, &unsupported);
@@ -68,9 +76,11 @@ pub fn readSupported(arena: std.mem.Allocator, path: []const u8, text: []const u
         aegis.assert.invariant(std.mem.eql(u8, name, "build.gradle") or std.mem.eql(u8, name, "build.gradle.kts"), "the last supported manifest is Gradle's");
         try gradle_module.parse(arena, path, text, &out, &unsupported);
     }
-    return .{ .dependencies = try out.toOwnedSlice(arena), .unsupported = try unsupported.toOwnedSlice(arena) };
+    return .{ .name = own, .dependencies = try out.toOwnedSlice(arena), .unsupported = try unsupported.toOwnedSlice(arena) };
 }
-fn json(arena: std.mem.Allocator, path: []const u8, text: []const u8, out: *std.ArrayList(t.Dependency)) ReadSupportedError!void {
+/// The declarations into `out`, and the package's own name (`Declarations.name`),
+/// as each reader below gives them.
+fn json(arena: std.mem.Allocator, path: []const u8, text: []const u8, out: *std.ArrayList(t.Dependency)) ReadSupportedError!?[]const u8 {
     // npm skips a leading byte order mark.
     const body = if (std.mem.startsWith(u8, text, l.bom)) text[l.bom.len..] else text;
     const value = std.json.parseFromSliceLeaky(std.json.Value, arena, body, .{}) catch |err| switch (err) {
@@ -88,6 +98,9 @@ fn json(arena: std.mem.Allocator, path: []const u8, text: []const u8, out: *std.
             try out.append(arena, .{ .manifest = path, .name = entry.key_ptr.*, .requirement = requirement, .source = if (place(requirement)) requirement else "", .group = group, .origin = npmOrigin(requirement) });
         }
     }
+    if (value.object.get("exports") == null) return null;
+    const own = value.object.get("name") orelse return null;
+    return if (own == .string) own.string else null;
 }
 /// npm's specifier forms (`npm help package-spec`): a version or range or
 /// `npm:` alias is the registry's; anything else names a place.
@@ -129,7 +142,7 @@ fn zonBounded(source: [:0]const u8) bool {
         negated = tag == .minus;
     }
 }
-fn zon(gpa: std.mem.Allocator, path: []const u8, text: []const u8, out: *std.ArrayList(t.Dependency)) ReadSupportedError!void {
+fn zon(gpa: std.mem.Allocator, path: []const u8, text: []const u8, out: *std.ArrayList(t.Dependency)) ReadSupportedError!?[]const u8 {
     // Zig source is UTF-8, and std's literal parsing reads past a sequence cut
     // short (`'\xc3'` panics in `std.zig.parseCharLiteral`, Zig 0.17.0).
     if (!std.unicode.utf8ValidateSlice(text)) return error.InvalidManifest;
@@ -144,8 +157,13 @@ fn zon(gpa: std.mem.Allocator, path: []const u8, text: []const u8, out: *std.Arr
     if (zoir.hasCompileErrors()) return error.InvalidManifest;
 
     const root = std.zig.Zoir.Node.Index.root.get(&zoir);
-    const deps = (try zonField(&zoir, root, "dependencies")) orelse return;
-    if (deps == .empty_literal) return;
+    const own: ?[]const u8 = if (try zonField(&zoir, root, "name")) |name| switch (name) {
+        .enum_literal => |literal| try gpa.dupe(u8, literal.get(&zoir)),
+        .string_literal => |literal| try gpa.dupe(u8, literal),
+        else => null,
+    } else null;
+    const deps = (try zonField(&zoir, root, "dependencies")) orelse return own;
+    if (deps == .empty_literal) return own;
     if (deps != .struct_literal) return error.InvalidManifest;
     for (deps.struct_literal.names, 0..) |name, i| {
         const value = deps.struct_literal.vals.at(@intCast(i)).get(&zoir);
@@ -164,6 +182,7 @@ fn zon(gpa: std.mem.Allocator, path: []const u8, text: []const u8, out: *std.Arr
             .origin = if (url != null) .remote else if (local != null) .local else .registry,
         });
     }
+    return own;
 }
 fn zonField(zoir: *const std.zig.Zoir, node: std.zig.Zoir.Node, name: []const u8) error{InvalidManifest}!?std.zig.Zoir.Node {
     if (node == .empty_literal) return null;
@@ -178,13 +197,18 @@ fn zonString(zoir: *const std.zig.Zoir, node: std.zig.Zoir.Node, name: []const u
     if (value != .string_literal) return error.InvalidManifest;
     return value.string_literal;
 }
-fn goMod(arena: std.mem.Allocator, path: []const u8, text: []const u8, out: *std.ArrayList(t.Dependency)) ReadSupportedError!void {
+fn goMod(arena: std.mem.Allocator, path: []const u8, text: []const u8, out: *std.ArrayList(t.Dependency)) ReadSupportedError!?[]const u8 {
     const parsed = try go_config.parse(arena, p.dir(path), text);
     for (parsed.requires) |req| try out.append(arena, .{ .manifest = path, .name = req.name, .source = req.name, .requirement = req.version, .group = if (req.indirect) "indirect" else "require", .origin = .remote });
+    return parsed.name;
 }
-fn toml(arena: std.mem.Allocator, path: []const u8, text: []const u8, out: *std.ArrayList(t.Dependency)) ReadSupportedError!void {
+fn toml(arena: std.mem.Allocator, path: []const u8, text: []const u8, out: *std.ArrayList(t.Dependency)) ReadSupportedError!?[]const u8 {
     const ts = try l.lex(.python, arena, text);
     const cargo = std.mem.eql(u8, p.base(path), "Cargo.toml");
+    // The table whose `name` imports use, and the one that gives it when the
+    // first does not, in whichever order they stand.
+    const naming: [2][]const u8 = if (cargo) .{ "lib", "package" } else .{ "project", "tool.poetry" };
+    var own: [2]?[]const u8 = @splat(null);
     var group: []const u8 = "";
     // `[[name]]` starts one element of an array of tables (Cargo `[[bin]]`,
     // `[[tool.mypy.overrides]]`); none of them declares dependencies.
@@ -234,6 +258,11 @@ fn toml(arena: std.mem.Allocator, path: []const u8, text: []const u8, out: *std.
         if (equal + 1 >= i or array_table) continue;
         const key = if (equal == start + 1 and ts[start].kind == .string) ts[start].text else std.mem.trim(u8, text[ts[start].offset..ts[equal].offset], " \t");
         const value = ts[equal + 1 .. i];
+        if (value[0].kind == .string and std.mem.eql(u8, key, "name")) {
+            for (naming, &own) |table, *found| if (std.mem.eql(u8, group, table)) {
+                found.* = try string(arena, text, value[0]);
+            };
+        }
         if (cargo) {
             const dep_at = dependencyTable(group) orelse continue;
             try cargoValue(arena, path, text, group, group[dep_at..], key, ts[start..equal], value, out);
@@ -261,6 +290,7 @@ fn toml(arena: std.mem.Allocator, path: []const u8, text: []const u8, out: *std.
             try out.append(arena, dep);
         }
     }
+    return own[0] orelse own[1];
 }
 /// One key under a Cargo dependency table; `tail` is `group` from its
 /// `dependencies` part on.

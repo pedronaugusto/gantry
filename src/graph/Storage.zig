@@ -12,6 +12,8 @@ arena: std.heap.ArenaAllocator,
 paths: []const []const u8 = &.{},
 edges: []const t.Edge = &.{},
 dependencies: []const t.Dependency = &.{},
+/// The packages the manifests are of, for those that name one.
+packages: []const Package = &.{},
 references: []const t.Reference = &.{},
 unsupported: []const t.UnsupportedReference = &.{},
 tokens: []const t.Token = &.{},
@@ -57,6 +59,8 @@ pub fn initTracked(gpa: std.mem.Allocator, paths: []const []const u8, progress: 
     aegis.assert.invariant(g.paths.len == g.files.count(), "every file has its path");
     return g;
 }
+/// The package a manifest is of, by the name its imports use (`manifests.Declarations.name`).
+pub const Package = struct { manifest: []const u8, name: []const u8 };
 pub const ScannedToken = struct { kind: t.Token.Kind, text: []const u8 };
 /// Whether the scan recorded every token `rule` names.
 pub fn scannedFor(g: *const Storage, rule: check_module.TokenRule) bool {
