@@ -113,6 +113,8 @@ test "a manifest's own package is never undeclared, by the name its ecosystem im
         // Node lets a package import itself only through `exports`.
         .{ .path = "x/package.json", .text = "{\"name\":\"app\"}" },
         .{ .path = "x/a.ts", .text = "import a from 'app';" },
+        .{ .path = "q/package.json", .text = "{\"name\":\"app\",\"exports\":null}" },
+        .{ .path = "q/a.ts", .text = "import a from 'app';" },
         .{ .path = "y/pyproject.toml", .text = "[project]\nname = 'My-Pkg'\n[tool.poetry]\nname = 'numpy'\n" },
         .{ .path = "y/tests/t.py", .text = "import my_pkg.core\nimport numpy\n" },
         .{ .path = "o/pyproject.toml", .text = "[tool.poetry]\nname = 'poem'\n" },
@@ -135,6 +137,7 @@ test "a manifest's own package is never undeclared, by the name its ecosystem im
         .{ "l/**", &.{ "engine_rs", "tool" } },
         .{ "w/**", &.{"@me/other"} },
         .{ "x/**", &.{"app"} },
+        .{ "q/**", &.{"app"} },
         .{ "y/**", &.{"numpy"} },
         .{ "o/**", &.{"numpy"} },
         .{ "g/**", &.{ "example.org/application", "example.org/app/nested/x" } },

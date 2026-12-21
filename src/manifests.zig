@@ -98,7 +98,9 @@ fn json(arena: std.mem.Allocator, path: []const u8, text: []const u8, out: *std.
             try out.append(arena, .{ .manifest = path, .name = entry.key_ptr.*, .requirement = requirement, .source = if (place(requirement)) requirement else "", .group = group, .origin = npmOrigin(requirement) });
         }
     }
-    if (value.object.get("exports") == null) return null;
+    // Node reads a null `exports` as none.
+    const exports = value.object.get("exports") orelse return null;
+    if (exports == .null) return null;
     const own = value.object.get("name") orelse return null;
     return if (own == .string) own.string else null;
 }
