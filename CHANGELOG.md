@@ -20,6 +20,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A `Cargo.toml` or `pyproject.toml` whose brackets do not match in kind (`dependencies = [}`), or whose key holds one, is `error.InvalidManifest`, whatever the brackets' count.
 - A `build.zig.zon` nested more than 128 deep is `error.InvalidManifest`, so reading one takes a bounded call stack whatever its bytes.
 - `build.notification` reads a frame of any allowed length through a reader with any buffer, none included. A build that failed to configure is `error.BuildConfigurationFailed` before its errors are read, and an error releases a path already read.
+- Markdown recovery reads a line of code between backticks (```` ```npm install``` ````) as a code span, never as the start of a fence, and closes a fence only at a run with nothing after it, as CommonMark does; the links after either are read.
 
 ## [0.5.0] - 2026-12-18
 

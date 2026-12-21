@@ -29,31 +29,26 @@ pub fn links(arena: std.mem.Allocator, text: []const u8) std.mem.Allocator.Error
     const definitions = try references.read(arena, text);
     var definition: usize = 0;
     var i: usize = 0;
-    var fence: u8 = 0;
-    var fence_len: usize = 0;
+    var fence: references.Fence = .{};
     // A wiki link stays on its line; before this offset, no `]]` closes one.
     var wiki_unclosed: usize = 0;
     while (i < text.len) {
         if (i == 0 or text[i - 1] == '\n') {
-            var start = i;
-            while (start < text.len and start - i < 3 and text[start] == ' ') : (start += 1) {}
-            var end = start;
-            if (end < text.len and (text[end] == '`' or text[end] == '~')) {
-                while (end < text.len and text[end] == text[start]) : (end += 1) {}
-                if (end - start >= 3 and (fence == 0 or (text[start] == fence and end - start >= fence_len))) {
-                    if (fence == 0) {
-                        fence = text[start];
-                        fence_len = end - start;
-                    } else fence = 0;
-                    i = std.mem.findScalarPos(u8, text, end, '\n') orelse text.len;
-                    if (i < text.len) i += 1;
-                    continue;
-                }
+            const line_end = std.mem.findScalarPos(u8, text, i, '\n') orelse text.len;
+            const next = @min(line_end + 1, text.len);
+            const line = text[i..line_end];
+            const rest = std.mem.trimStart(u8, line, " ");
+            const indented = line.len - rest.len >= 4;
+            if (fence.char != 0) {
+                if (!indented and fence.closedBy(rest)) fence = .{};
+                i = next;
+                continue;
             }
-        }
-        if (fence != 0) {
-            i += 1;
-            continue;
+            if (!indented) if (references.Fence.opens(rest)) |opened| {
+                fence = opened;
+                i = next;
+                continue;
+            };
         }
         // A definition is no link: its destination counts where a reference names it.
         while (definition < definitions.spans.items.len and definitions.spans.items[definition].end <= i) definition += 1;

@@ -72,6 +72,19 @@ test "indented four spaces is code (example 211); inside a fence is code (exampl
     try expectLinks("```\n[guide]: guide.md\n```\n\n[guide]\n", &.{});
 }
 
+test "backticks around code on one line are a span, not a fence (examples 138, 145); a tilde fence's info holds any (example 146)" {
+    try expectLinks("```npm install```\n\n[guide](guide.md)\n", &.{"guide.md"});
+    try expectLinks("``` aa ```\n\n[guide]: guide.md\n\n[guide]\n", &.{"guide.md"});
+    try expectLinks("```x```\n[one](one.md)\n\n```\n[two](two.md)\n```\n[three](three.md)\n", &.{ "one.md", "three.md" });
+    try expectLinks("~~~ aa ``` ~~~\n[guide](guide.md)\n~~~\n", &.{});
+}
+
+test "a fence closes at a run as long with nothing after it (examples 124, 147), indented under four spaces (example 137)" {
+    try expectLinks("```\n[one](one.md)\n``` md\n[two](two.md)\n```  \n[three](three.md)\n", &.{"three.md"});
+    try expectLinks("````\n[one](one.md)\n```\n[two](two.md)\n````\r\n[three](three.md)\n", &.{"three.md"});
+    try expectLinks("```\n    ```\n[one](one.md)\n   ```\n[two](two.md)\n", &.{"two.md"});
+}
+
 test "a definition cannot interrupt a paragraph (example 213), but follows a heading (example 214) or a blank line" {
     try expectLinks("Text\n[guide]: guide.md\n\n[guide]\n", &.{});
     try expectLinks("# Heading\n[guide]: guide.md\n\n[guide]\n", &.{"guide.md"});

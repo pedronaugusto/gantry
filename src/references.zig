@@ -70,18 +70,25 @@ pub fn read(arena: std.mem.Allocator, text: []const u8) std.mem.Allocator.Error!
     return d;
 }
 
-const Fence = struct {
+/// The fence a code block is in (CommonMark §4.5), or none while `char` is 0.
+/// A line is read without its indentation, which is under four spaces.
+pub const Fence = struct {
     char: u8 = 0,
     len: usize = 0,
 
-    fn opens(rest: []const u8) ?Fence {
-        if (rest[0] != '`' and rest[0] != '~') return null;
+    /// The fence the line `rest` opens. Backticks followed by another on
+    /// their line are a code span's, for a backtick fence's info string
+    /// holds none.
+    pub fn opens(rest: []const u8) ?Fence {
+        if (rest.len == 0 or (rest[0] != '`' and rest[0] != '~')) return null;
         var n: usize = 0;
         while (n < rest.len and rest[n] == rest[0]) : (n += 1) {}
-        return if (n >= 3) .{ .char = rest[0], .len = n } else null;
+        if (n < 3 or (rest[0] == '`' and std.mem.findScalar(u8, rest[n..], '`') != null)) return null;
+        return .{ .char = rest[0], .len = n };
     }
 
-    fn closedBy(f: Fence, rest: []const u8) bool {
+    /// Whether the line `rest` closes it: a run as long, and nothing after it.
+    pub fn closedBy(f: Fence, rest: []const u8) bool {
         var n: usize = 0;
         while (n < rest.len and rest[n] == f.char) : (n += 1) {}
         return n >= f.len and blank(rest[n..]);
