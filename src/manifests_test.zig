@@ -154,6 +154,10 @@ test "malformed dependency declarations fail rather than reporting an empty succ
         .{ .path = "package.json", .text = "{\"dependencies\":{\"x\":null}}" },
         .{ .path = "Cargo.toml", .text = "[dependencies]\nx = [" },
         .{ .path = "pyproject.toml", .text = "[project]\ndependencies = 3" },
+        .{ .path = "pyproject.toml", .text = "[project]\ndependencies = [}\n" },
+        .{ .path = "pyproject.toml", .text = "[project]\ndependencies = ['a', { x = 'b' ]}\n" },
+        .{ .path = "pyproject.toml", .text = "[project.optional-dependencies]\nx{ = []}\n" },
+        .{ .path = "Cargo.toml", .text = "[dependencies]\nx = { version = '1' ]" },
         .{ .path = "go.mod", .text = "require (\nx v1" },
         .{ .path = "build.zig.zon", .text = ".{ .dependencies=.{ .x=.{ .path=\"x\" }" },
     }) |case| try std.testing.expectError(error.InvalidManifest, g.manifests.parse(arena.allocator(), case.path, case.text));

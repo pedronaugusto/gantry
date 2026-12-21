@@ -342,6 +342,7 @@ test "fuzz: pyproject.toml" {
         "[project]\nname = 'tool'\ndependencies = [\n 'requests>=2',\n 'mylib @ git+https://h/m.git@v1',\n]\n[project.optional-dependencies]\nx = ['y']\n",
         "[tool.poetry.dependencies]\npython = \"^3.11\"\nz = { path = \"../z\" }\n[dependency-groups]\ndev = ['pytest']\n",
         "[project]\ndependencies = ['a']\n[[tool.mypy.overrides]]\nmodule = 'x.*'\n[[tool.poetry.source]]\nname = 'm'\n",
+        "[project]\ndependencies = [}\n[project.optional-dependencies]\nx{ = []}\n",
     });
     try shakedown.check(testing.allocator, {}, Manifest(&.{"pyproject.toml"}, .python).body, .{});
 }

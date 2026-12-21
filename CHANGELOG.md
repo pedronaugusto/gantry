@@ -15,6 +15,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   is in a release's `site.json`.
 - Development on preflight 0.21.1, the workflow generated for it. ci/workflow.json gives the Linux release legs' measured seconds (`legs_seconds`, from the latest nightly) in place of `release_legs`, which preflight 0.21 refuses; each tier folds the legs into the fewest jobs they fit.
 
+### Fixed
+
+- A `Cargo.toml` or `pyproject.toml` whose brackets do not match in kind (`dependencies = [}`), or whose key holds one, is `error.InvalidManifest`, whatever the brackets' count.
+
 ## [0.5.0] - 2026-12-18
 
 ### Breaking

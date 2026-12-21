@@ -161,6 +161,8 @@ fn toml(arena: std.mem.Allocator, path: []const u8, text: []const u8, out: *std.
     // `[[name]]` starts one element of an array of tables (Cargo `[[bin]]`,
     // `[[tool.mypy.overrides]]`); none of them declares dependencies.
     var array_table = false;
+    // What closes each bracket a value has open, innermost last.
+    var closers: std.ArrayList([]const u8) = .empty;
     var i: usize = 0;
     while (i < ts.len) {
         if (ts[i].kind == .newline) {
@@ -186,17 +188,20 @@ fn toml(arena: std.mem.Allocator, path: []const u8, text: []const u8, out: *std.
         }
         const start = i;
         var eq: ?usize = null;
-        var depth: usize = 0;
         while (i < ts.len) : (i += 1) {
-            if (ts[i].kind == .newline and depth == 0) break;
+            if (ts[i].kind == .newline and closers.items.len == 0) break;
             if (ts[i].is("=") and eq == null) eq = i;
-            if (ts[i].is("[") or ts[i].is("{")) depth += 1;
+            if (ts[i].is("[") or ts[i].is("{")) {
+                // A key holds no bracket, so a value's brackets balance within it.
+                if (eq == null) return error.InvalidManifest;
+                try closers.append(arena, if (ts[i].is("[")) "]" else "}");
+            }
             if (ts[i].is("]") or ts[i].is("}")) {
-                if (depth == 0) return error.InvalidManifest;
-                depth -= 1;
+                const closer = closers.pop() orelse return error.InvalidManifest;
+                if (!ts[i].is(closer)) return error.InvalidManifest;
             }
         }
-        if (depth != 0) return error.InvalidManifest;
+        if (closers.items.len != 0) return error.InvalidManifest;
         const equal = eq orelse continue;
         if (equal + 1 >= i or array_table) continue;
         const key = if (equal == start + 1 and ts[start].kind == .string) ts[start].text else std.mem.trim(u8, text[ts[start].offset..ts[equal].offset], " \t");
