@@ -6,6 +6,28 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `manifests.Declarations.name`: what an import of the manifest's own package names it by (a crate's library, an npm package with `exports`, a Python project, a Go module, a ZON or Nimble package), null for Maven and Gradle.
+
+### Changed
+
+- The names a scan builds from a file take memory in proportion to the file's length, whatever its import lists, module scopes, reference links, Zig member references or Maven properties repeat. A source or Markdown file whose names pass 64 times its length and 16 KiB is a `SourceTooLarge` record in `Graph.invalid` (and the error `gantry.imports` returns), and a `pom.xml` dependency past it is unsupported.
+- A `build.zig.zon` nested more than 128 deep is `error.InvalidManifest`, so reading one takes a bounded call stack whatever its bytes.
+- Resolving a reference keeps no memory for the spellings it tried, and tries none longer than every selected path: a long Rust `use` path costs time and memory in proportion to its length.
+
+### Fixed
+
+- A Go import that is no path inside its module (`m//pkg`, `m/../x`, a backslash) is an unresolved reference. It failed the whole scan with `error.InvalidPath`, or resolved to a package outside the module.
+- A `require` or `import()` after a ternary's `?`, a `??` or a spread's `...` is recovered, as is a Python loader call after `...` and a Rust crate path after `..`. Each was taken for a member of what stands before it and left out, with no unsupported record.
+- A JavaScript regular expression after `[`, `=>` or a binary operator is read as one, and a `/` after a template literal or closing a JSX tag as none. A backtick or quote inside such an expression opened a literal that hid the imports after it.
+- A JavaScript or TypeScript import of `.` or `..` names the importer's folder or its parent, by the index file there, as Node and TypeScript resolve it. It was unresolved, or resolved against a config's `baseUrl`.
+- The modules of a Rust file in a package's `tests`, `benches`, `examples` or `src/bin`, and of its `build.rs`, resolve beside that file, and `crate::` there starts at that crate's folder, as Cargo and rustc read them. `mod common;` in `tests/it.rs` gave no edge, and `crate::x` in `src/bin/tool.rs` could give one to `src/x.rs`.
+- Markdown recovery reads a line of code between backticks (```` ```npm install``` ````) as a code span, never as the start of a fence, and closes a fence only at a run with nothing after it, as CommonMark does; the links after either are read.
+- A dependency rule never reports a package's import of itself as `undeclared`: `use mytool::run` in a crate's `tests/` or beside its library, a Go module's own path, a package's own name in the others.
+- A `Cargo.toml` or `pyproject.toml` whose brackets do not match in kind (`dependencies = [}`), or whose key holds one, is `error.InvalidManifest`, whatever the brackets' count.
+- `build.notification` reads a frame of any allowed length through a reader with any buffer, none included. A build that failed to configure is `error.BuildConfigurationFailed` before its errors are read, and an error releases a path already read.
+
 ## [0.5.1] - 2026-12-20
 
 ### Changed
@@ -14,27 +36,6 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Development on preflight 0.23.1, the workflow generated for it; `site` in ci/preflight.json says what the package
   is in a release's `site.json`.
 - Development on preflight 0.21.1, the workflow generated for it. ci/workflow.json gives the Linux release legs' measured seconds (`legs_seconds`, from the latest nightly) in place of `release_legs`, which preflight 0.21 refuses; each tier folds the legs into the fewest jobs they fit.
-
-### Added
-
-- `manifests.Declarations.name`: what an import of the manifest's own package names it by (a crate's library, an npm package with `exports`, a Python project, a Go module, a ZON or Nimble package), null for Maven and Gradle.
-
-### Fixed
-
-- A dependency rule never reports a package's import of itself as `undeclared`: `use mytool::run` in a crate's `tests/` or beside its library, a Go module's own path, a package's own name in the others.
-- A `Cargo.toml` or `pyproject.toml` whose brackets do not match in kind (`dependencies = [}`), or whose key holds one, is `error.InvalidManifest`, whatever the brackets' count.
-- A `build.zig.zon` nested more than 128 deep is `error.InvalidManifest`, so reading one takes a bounded call stack whatever its bytes.
-- `build.notification` reads a frame of any allowed length through a reader with any buffer, none included. A build that failed to configure is `error.BuildConfigurationFailed` before its errors are read, and an error releases a path already read.
-- Markdown recovery reads a line of code between backticks (```` ```npm install``` ````) as a code span, never as the start of a fence, and closes a fence only at a run with nothing after it, as CommonMark does; the links after either are read.
-### Fixed
-
-- A Go import that is no path inside its module (`m//pkg`, `m/../x`, a backslash) is an unresolved reference. It failed the whole scan with `error.InvalidPath`, or resolved to a package outside the module.
-- A `require` or `import()` after a ternary's `?`, a `??` or a spread's `...` is recovered, as is a Python loader call after `...` and a Rust crate path after `..`. Each was taken for a member of what stands before it and left out, with no unsupported record.
-- A JavaScript regular expression after `[`, `=>` or a binary operator is read as one, and a `/` after a template literal or closing a JSX tag as none. A backtick or quote inside such an expression opened a literal that hid the imports after it.
-- A JavaScript or TypeScript import of `.` or `..` names the importer's folder or its parent, by the index file there, as Node and TypeScript resolve it. It was unresolved, or resolved against a config's `baseUrl`.
-- The modules of a Rust file in a package's `tests`, `benches`, `examples` or `src/bin`, and of its `build.rs`, resolve beside that file, and `crate::` there starts at that crate's folder, as Cargo and rustc read them. `mod common;` in `tests/it.rs` gave no edge, and `crate::x` in `src/bin/tool.rs` could give one to `src/x.rs`.
-- Resolving a reference keeps no memory for the spellings it tried, and tries none longer than every selected path: a long Rust `use` path costs time and memory in proportion to its length.
-- The names a scan builds from a file take memory in proportion to the file's length, whatever its import lists, module scopes, reference links, Zig member references or Maven properties repeat. A source or Markdown file whose names pass 64 times its length and 16 KiB is a `SourceTooLarge` record in `Graph.invalid` (and the error `gantry.imports` returns), and a `pom.xml` dependency past it is unsupported.
 
 ## [0.5.0] - 2026-12-18
 
