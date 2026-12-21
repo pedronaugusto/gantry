@@ -2,15 +2,28 @@ const std = @import("std");
 const l = @import("../lexer.zig");
 const types = @import("../types.zig");
 const Spec = types.Spec;
+const room_module = @import("room.zig");
+const Room = room_module.Room;
+/// The references read so far, and the room left for their names and scopes.
+const Out = struct {
+    list: std.ArrayList(Spec) = .empty,
+    room: Room,
+    fn append(out: *Out, arena: std.mem.Allocator, spec: Spec) room_module.Error!void {
+        try out.room.take(spec.name.len + spec.scope.len);
+        try out.list.append(arena, spec);
+    }
+};
 /// The token stream recovery reads; `seen` observes it as it grows.
 pub fn lex(arena: std.mem.Allocator, source: []const u8, seen: ?*l.Observer) std.mem.Allocator.Error![]const l.Token {
     return l.lexCompact(.rust, arena, source, seen);
 }
-pub fn recover(arena: std.mem.Allocator, source: []const u8) std.mem.Allocator.Error!types.Recovery {
+pub fn recover(arena: std.mem.Allocator, source: []const u8) room_module.Error!types.Recovery {
     return recoverTokens(arena, source, try lex(arena, source, null));
 }
-pub fn recoverTokens(arena: std.mem.Allocator, _: []const u8, ts: []const l.Token) std.mem.Allocator.Error!types.Recovery {
-    var out: std.ArrayList(Spec) = .empty;
+/// A file whose module scopes and use trees name far more than it holds is
+/// `SourceTooLarge`.
+pub fn recoverTokens(arena: std.mem.Allocator, source: []const u8, ts: []const l.Token) room_module.Error!types.Recovery {
+    var out: Out = .{ .room = .of(source) };
     var unsupported: std.ArrayList(types.UnsupportedReference) = .empty;
     const Frame = struct { test_item: bool, scope: []const u8 };
     var frames: std.ArrayList(Frame) = .empty;
@@ -18,7 +31,7 @@ pub fn recoverTokens(arena: std.mem.Allocator, _: []const u8, ts: []const l.Toke
     var pending_test = false;
     var pending_path = false;
     var pending_scope: ?[]const u8 = null;
-    var names: Names = .{ .ts = ts };
+    var names: Names = .{ .ts = ts, .room = &out.room };
     // A crate a path names once per file and kind.
     var crates: std.StringHashMapUnmanaged(void) = .empty;
     var test_crates: std.StringHashMapUnmanaged(void) = .empty;
@@ -68,17 +81,14 @@ pub fn recoverTokens(arena: std.mem.Allocator, _: []const u8, ts: []const l.Toke
         if (t.is("mod") and i + 2 < ts.len and ts[i + 1].kind == .word) {
             if (ts[i + 1].is("tests")) pending_test = true;
             if (ts[i + 2].is(";") and !pending_path) try out.append(arena, .{ .name = ts[i + 1].text, .offset = t.offset, .form = .rust_mod, .kind = if (current.test_item or pending_test) .@"test" else .import, .scope = current.scope });
-            if (ts[i + 2].is("{")) pending_scope = try std.mem.join(arena, "/", if (current.scope.len == 0) &.{ts[i + 1].text} else &.{ current.scope, ts[i + 1].text });
+            if (ts[i + 2].is("{")) pending_scope = try nested(arena, &out.room, current.scope, ts[i + 1].text);
         } else if (t.is("use") and i + 1 < ts.len and i >= tree_end) {
             var j = i + 1;
-            const start = out.items.len;
+            const start = out.list.items.len;
             try tree(arena, ts, &j, &names, current.scope, t.offset, &out);
             // A `use` the tree read is part of it, not a declaration of its own.
             tree_end = j;
-            for (out.items[start..]) |*spec| {
-                spec.kind = if (current.test_item or pending_test) .@"test" else .import;
-                spec.scope = current.scope;
-            }
+            for (out.list.items[start..]) |*spec| spec.kind = if (current.test_item or pending_test) .@"test" else .import;
         }
         if (t.is("{")) {
             try frames.append(arena, current);
@@ -97,14 +107,25 @@ pub fn recoverTokens(arena: std.mem.Allocator, _: []const u8, ts: []const l.Toke
             pending_scope = null;
         }
     }
-    return .{ .specs = try out.toOwnedSlice(arena), .unsupported = try unsupported.toOwnedSlice(arena) };
+    return .{ .specs = try out.list.toOwnedSlice(arena), .unsupported = try unsupported.toOwnedSlice(arena) };
+}
+/// The scope of the module `name` opens inside `scope`.
+fn nested(arena: std.mem.Allocator, room: *Room, scope: []const u8, name: []const u8) room_module.Error![]const u8 {
+    if (scope.len == 0) return name;
+    try room.take(scope.len + name.len);
+    return std.mem.join(arena, "/", &.{ scope, name });
+}
+/// `name` in `scope`, as `Names` finds a declaration.
+fn scoped(arena: std.mem.Allocator, room: *Room, scope: []const u8, name: []const u8) room_module.Error![]const u8 {
+    try room.take(scope.len + name.len);
+    return arena.print("{s}\x00{s}", .{ scope, name });
 }
 // Nested use trees are walked on an explicit stack: source nesting never
 // consumes the machine's call stack.
 /// Each brace's prefix is a length of the one path buffer, so nesting never
 /// copies the path, and a segment must follow `::`, `{` or `,`, so the path
 /// only grows by the tree's own spelling.
-fn tree(arena: std.mem.Allocator, ts: []const l.Token, j: *usize, names: *Names, scope: []const u8, offset: usize, out: *std.ArrayList(Spec)) !void {
+fn tree(arena: std.mem.Allocator, ts: []const l.Token, j: *usize, names: *Names, scope: []const u8, offset: usize, out: *Out) room_module.Error!void {
     var prefixes: std.ArrayList(usize) = .empty;
     var path: std.ArrayList(u8) = .empty;
     var segment_allowed = true;
@@ -138,10 +159,10 @@ fn tree(arena: std.mem.Allocator, ts: []const l.Token, j: *usize, names: *Names,
     }
     try emit(arena, path.items, names, scope, offset, out);
 }
-fn emit(arena: std.mem.Allocator, raw: []const u8, names: *Names, scope: []const u8, offset: usize, out: *std.ArrayList(Spec)) !void {
+fn emit(arena: std.mem.Allocator, raw: []const u8, names: *Names, scope: []const u8, offset: usize, out: *Out) room_module.Error!void {
     if (raw.len == 0 or std.mem.endsWith(u8, raw, "::")) return;
     if (std.mem.startsWith(u8, raw, "crate::") or std.mem.startsWith(u8, raw, "super::") or std.mem.startsWith(u8, raw, "self::")) {
-        try out.append(arena, .{ .name = try arena.dupe(u8, raw), .offset = offset, .form = .rust_use });
+        try out.append(arena, .{ .name = try arena.dupe(u8, raw), .offset = offset, .form = .rust_use, .scope = scope });
         return;
     }
     // `::serde::X` names a crate whatever this module declares.
@@ -151,7 +172,7 @@ fn emit(arena: std.mem.Allocator, raw: []const u8, names: *Names, scope: []const
     if (!crateName(root)) return;
     if (!global) {
         const found = try names.get(arena);
-        const key = try arena.print("{s}\x00{s}", .{ scope, root });
+        const key = try scoped(arena, &out.room, scope, root);
         // A module this module declares is what a 2018 `use` path names
         // first, as rustc resolves it, unless an `extern crate` here takes
         // the same name: rustc refuses both (E0260), and so no edge.
@@ -159,18 +180,18 @@ fn emit(arena: std.mem.Allocator, raw: []const u8, names: *Names, scope: []const
             // An inline module is this file; a `#[path]` one is not read.
             if (place != .file) return;
             if (!found.externs.contains(key)) {
-                try out.append(arena, .{ .name = try arena.dupe(u8, name), .offset = offset, .form = .rust_use });
+                try out.append(arena, .{ .name = try arena.dupe(u8, name), .offset = offset, .form = .rust_use, .scope = scope });
                 return;
             }
         }
         // A module declared in another module is not in scope here: the
         // name is an extern crate's, as rustc reads it.
     }
-    try out.append(arena, .{ .name = try arena.dupe(u8, name), .offset = offset, .form = .rust_crate });
+    try out.append(arena, .{ .name = try arena.dupe(u8, name), .offset = offset, .form = .rust_crate, .scope = scope });
 }
 /// A crate a path names, once per file and kind: `like` gives its kind
 /// and scope.
-fn noteCrate(arena: std.mem.Allocator, t: l.Token, seen: *std.StringHashMapUnmanaged(void), like: Spec, out: *std.ArrayList(Spec)) !void {
+fn noteCrate(arena: std.mem.Allocator, t: l.Token, seen: *std.StringHashMapUnmanaged(void), like: Spec, out: *Out) room_module.Error!void {
     const entry = try seen.getOrPut(arena, t.text);
     if (entry.found_existing) return;
     var spec = like;
@@ -184,6 +205,7 @@ fn noteCrate(arena: std.mem.Allocator, t: l.Token, seen: *std.StringHashMapUnman
 /// Gathered on the first path that could name a crate.
 const Names = struct {
     ts: []const l.Token,
+    room: *Room,
     found: ?Found = null,
     const Found = struct {
         all: std.StringHashMapUnmanaged(void),
@@ -193,7 +215,7 @@ const Names = struct {
         /// `extern crate` names, or their aliases, by `scope\x00name`.
         externs: std.StringHashMapUnmanaged(void),
     };
-    fn get(self: *Names, arena: std.mem.Allocator) !*const Found {
+    fn get(self: *Names, arena: std.mem.Allocator) room_module.Error!*const Found {
         if (self.found == null) {
             const ts = self.ts;
             var all: std.StringHashMapUnmanaged(void) = .empty;
@@ -211,15 +233,15 @@ const Names = struct {
                     try modules.put(arena, name, {});
                     try all.put(arena, name, {});
                     const inline_body = i + 2 < ts.len and ts[i + 2].is("{");
-                    try declared.put(arena, try arena.print("{s}\x00{s}", .{ scope, name }), if (inline_body) .here else if (pathAttribute(ts, i)) .path_attribute else .file);
-                    if (i + 2 < ts.len and ts[i + 2].is("{")) pending = try std.mem.join(arena, "/", if (scope.len == 0) &.{name} else &.{ scope, name });
+                    try declared.put(arena, try scoped(arena, self.room, scope, name), if (inline_body) .here else if (pathAttribute(ts, i)) .path_attribute else .file);
+                    if (i + 2 < ts.len and ts[i + 2].is("{")) pending = try nested(arena, self.room, scope, name);
                 } else if (ts[i].is("use")) {
                     while (i < ts.len and !ts[i].is(";")) : (i += 1) if (ts[i].kind == .word) try all.put(arena, ts[i].text, {});
                 } else if (ts[i].is("extern") and i + 2 < ts.len and ts[i + 1].is("crate") and ts[i + 2].kind == .word) {
                     const alias = i + 4 < ts.len and ts[i + 3].is("as") and ts[i + 4].kind == .word;
                     const name = ts[i + (if (alias) @as(usize, 4) else 2)].text;
                     if (alias) try all.put(arena, name, {});
-                    try externs.put(arena, try arena.print("{s}\x00{s}", .{ scope, name }), {});
+                    try externs.put(arena, try scoped(arena, self.room, scope, name), {});
                 } else if (ts[i].is("{")) {
                     try scopes.append(arena, scope);
                     scope = pending orelse scope;

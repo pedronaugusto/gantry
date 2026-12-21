@@ -71,7 +71,10 @@ fn targets(arena: std.mem.Allocator, source: []const u8, from: []const u8, ctx: 
             }
             for (specs) |spec| if (spec.offset == token.offset and !spec.python_base) {
                 const last = std.mem.findScalarLast(u8, spec.name, '.') orelse 0;
-                if (std.mem.eql(u8, spec.name[last + 1 ..], child_name)) try exports.append(arena, .{ .name = bound, .base = base.?, .child = spec });
+                if (!std.mem.eql(u8, spec.name[last + 1 ..], child_name)) continue;
+                // A name the statement repeats is one module.
+                try exports.append(arena, .{ .name = bound, .base = base.?, .child = spec });
+                break;
             };
         }
     }

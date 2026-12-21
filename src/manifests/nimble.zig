@@ -10,7 +10,7 @@ const t = @import("../types.zig");
 /// nothing. The `nim` requirement names the compiler and is not a package.
 pub fn parse(arena: std.mem.Allocator, path: []const u8, text: []const u8, out: *std.ArrayList(t.Dependency), unsupported: *std.ArrayList(t.UnsupportedReference)) error{ InvalidManifest, InvalidEscape, OutOfMemory }!void {
     const ts = try l.lex(.nim, arena, text);
-    const Feature = struct { column: usize, name: []const u8 };
+    const Feature = struct { column: usize, group: []const u8 };
     var features: std.ArrayList(Feature) = .empty;
     var i: usize = 0;
     while (i < ts.len) : (i += 1) {
@@ -22,7 +22,7 @@ pub fn parse(arena: std.mem.Allocator, path: []const u8, text: []const u8, out: 
             const column = token.offset - line;
             while (features.items.len > 0 and features.items[features.items.len - 1].column >= column) _ = features.pop();
             if (token.is("feature") and i + 1 < ts.len and ts[i + 1].kind == .string) {
-                try features.append(arena, .{ .column = column, .name = ts[i + 1].text });
+                try features.append(arena, .{ .column = column, .group = try arena.print("feature.{s}", .{ts[i + 1].text}) });
                 continue;
             }
         }
@@ -33,7 +33,7 @@ pub fn parse(arena: std.mem.Allocator, path: []const u8, text: []const u8, out: 
         const parens = j < ts.len and ts[j].is("(");
         if (parens) j += 1;
         var group: []const u8 = "requires";
-        if (features.items.len > 0) group = try arena.print("feature.{s}", .{features.items[features.items.len - 1].name});
+        if (features.items.len > 0) group = features.items[features.items.len - 1].group;
         if (task) {
             if (j + 1 >= ts.len or ts[j].kind != .string or !ts[j + 1].is(",")) {
                 try unsupported.append(arena, .{ .offset = token.offset, .expression = .nimble_requires });

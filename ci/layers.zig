@@ -6,6 +6,7 @@ pub const layers: []const gantry.rules.Layer = &.{
         "src/builtins.zig",
         "src/frontend.zig",
         "src/jsonc.zig",
+        "src/lang/room.zig",
         "src/owned_slice.zig",
         "src/path.zig",
         "src/scan/diagnostic.zig",

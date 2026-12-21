@@ -1,6 +1,7 @@
 //! `pom.xml` dependencies: the project's own `<dependencies>`, read as XML.
 const std = @import("std");
 const t = @import("../types.zig");
+const Room = @import("../lang/room.zig").Room;
 
 const Field = enum { groupId, artifactId, version, scope, optional, systemPath };
 const Declared = struct { offset: usize, fields: std.EnumArray(Field, []const u8) = .initFill("") };
@@ -11,7 +12,8 @@ const Declared = struct { offset: usize, fields: std.EnumArray(Field, []const u8
 /// (`compile,optional`). A
 /// `${property}` resolves through this file's literal `<properties>` and its
 /// project and parent coordinates, as Maven interpolates them; a dependency
-/// that names anything else is unsupported and declares nothing. Managed
+/// that names anything else, or whose properties expand far past the file's
+/// own length, is unsupported and declares nothing. Managed
 /// versions, profiles and plugin dependencies are not declarations here.
 pub fn parse(arena: std.mem.Allocator, path: []const u8, text: []const u8, out: *std.ArrayList(t.Dependency), unsupported: *std.ArrayList(t.UnsupportedReference)) error{ InvalidManifest, InvalidEscape, OutOfMemory }!void {
     var stack: std.ArrayList([]const u8) = .empty;
@@ -83,11 +85,12 @@ pub fn parse(arena: std.mem.Allocator, path: []const u8, text: []const u8, out: 
         if (properties.get(alias[0]) == null) if (properties.get(alias[1])) |value| try properties.put(arena, alias[0], value);
     }
     for ([_][]const u8{ "basedir", "project.basedir" }) |folder| if (properties.get(folder) == null) try properties.put(arena, folder, ".");
+    var room: Room = .of(text);
     for (declared.items) |item| {
         var fields = item.fields;
         var known = true;
         for (std.enums.values(Field)) |field| {
-            const value = (try interpolate(arena, &properties, fields.get(field))) orelse {
+            const value = (try interpolate(arena, &room, &properties, fields.get(field))) orelse {
                 known = false;
                 break;
             };
@@ -114,14 +117,17 @@ pub fn parse(arena: std.mem.Allocator, path: []const u8, text: []const u8, out: 
 fn dependency(in: []const []const u8) bool {
     return std.mem.eql(u8, in[0], "project") and std.mem.eql(u8, in[1], "dependencies") and std.mem.eql(u8, in[2], "dependency");
 }
-/// Null when a `${name}` stays undefined after a bounded number of rounds.
-fn interpolate(arena: std.mem.Allocator, properties: *const std.StringHashMapUnmanaged([]const u8), value: []const u8) !?[]const u8 {
+/// Null when a `${name}` stays undefined after a bounded number of rounds,
+/// or the value has no room.
+fn interpolate(arena: std.mem.Allocator, room: *Room, properties: *const std.StringHashMapUnmanaged([]const u8), value: []const u8) !?[]const u8 {
     var current = value;
     for (0..8) |_| {
         const open = std.mem.find(u8, current, "${") orelse return current;
         const close = std.mem.findScalarPos(u8, current, open, '}') orelse return null;
         const replacement = properties.get(current[open + 2 .. close]) orelse return null;
-        current = try std.mem.concat(arena, u8, &.{ current[0..open], replacement, current[close + 1 ..] });
+        const rest = current[close + 1 ..];
+        if (!room.holds(open + replacement.len + rest.len)) return null;
+        current = try std.mem.concat(arena, u8, &.{ current[0..open], replacement, rest });
     }
     return null;
 }

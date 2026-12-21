@@ -2,19 +2,23 @@ const std = @import("std");
 const l = @import("../lexer.zig");
 const types = @import("../types.zig");
 const Spec = types.Spec;
+const room_module = @import("room.zig");
+const Room = room_module.Room;
 /// The token stream recovery reads; `seen` observes it as it grows.
 pub fn lex(arena: std.mem.Allocator, source: []const u8, seen: ?*l.Observer) std.mem.Allocator.Error![]const l.Token {
     return l.lexSeen(.nim, arena, source, seen);
 }
-pub fn recover(arena: std.mem.Allocator, source: []const u8) std.mem.Allocator.Error!types.Recovery {
+pub fn recover(arena: std.mem.Allocator, source: []const u8) room_module.Error!types.Recovery {
     return recoverTokens(arena, source, try lex(arena, source, null));
 }
 /// `import`, `include` and `from … import` statements name modules by path:
 /// `a/b`, `std / os`, `../a`, `"a/b"`, `"."/a` and groups `a/[b, c]`. Symbols after
 /// `from … import` and `except` are not modules. An operand that is not a
-/// path, a group or a plain string is unsupported.
-pub fn recoverTokens(arena: std.mem.Allocator, _: []const u8, ts: []const l.Token) std.mem.Allocator.Error!types.Recovery {
+/// path, a group or a plain string is unsupported. A file whose groups name
+/// far more than it holds is `SourceTooLarge`.
+pub fn recoverTokens(arena: std.mem.Allocator, source: []const u8, ts: []const l.Token) room_module.Error!types.Recovery {
     var out: std.ArrayList(Spec) = .empty;
+    var room: Room = .of(source);
     var unsupported: std.ArrayList(types.UnsupportedReference) = .empty;
     var i: usize = 0;
     while (i < ts.len) : (i += 1) {
@@ -27,7 +31,7 @@ pub fn recoverTokens(arena: std.mem.Allocator, _: []const u8, ts: []const l.Toke
         var j = i + 1;
         const before = out.items.len;
         const literal = while (true) {
-            if (!try module(arena, ts, &j, t.offset, &out)) break false;
+            if (!try module(arena, ts, &j, t.offset, &out, &room)) break false;
             // A pragma such as `{.all.}` and an alias belong to the module.
             if (j < ts.len and ts[j].is("{")) {
                 while (j < ts.len and !ts[j].is("}") and ts[j].kind != .newline) : (j += 1) {}
@@ -53,7 +57,7 @@ pub fn recoverTokens(arena: std.mem.Allocator, _: []const u8, ts: []const l.Toke
     return .{ .specs = try out.toOwnedSlice(arena), .unsupported = try unsupported.toOwnedSlice(arena) };
 }
 /// One module operand, which a bracket group expands into several.
-fn module(arena: std.mem.Allocator, ts: []const l.Token, j: *usize, offset: usize, out: *std.ArrayList(Spec)) !bool {
+fn module(arena: std.mem.Allocator, ts: []const l.Token, j: *usize, offset: usize, out: *std.ArrayList(Spec), room: *Room) room_module.Error!bool {
     // The operand list can start on the next, indented line.
     while (j.* < ts.len and ts[j.*].kind == .newline) : (j.* += 1) {}
     const prefix = (try path(arena, ts, j)) orelse return false;
@@ -73,6 +77,7 @@ fn module(arena: std.mem.Allocator, ts: []const l.Token, j: *usize, offset: usiz
         }
         const member = (try path(arena, ts, j)) orelse return false;
         if (member.len == 0 or std.mem.endsWith(u8, member, "/")) return false;
+        try room.take(prefix.len + member.len);
         try out.append(arena, .{ .name = try std.mem.concat(arena, u8, &.{ prefix, member }), .offset = offset });
         alias(ts, j);
         while (j.* < ts.len and ts[j.*].kind == .newline) : (j.* += 1) {}

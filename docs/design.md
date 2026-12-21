@@ -12,6 +12,10 @@
 - Lexer token offsets and ends stay within the source and are ordered. Byte
   classification tables cover every u8 value. Template/control stacks retain
   unmatched openings until their matching closing token.
+- The names recovery builds from a file are held to a multiple of its length
+  (`src/lang/room.zig`), since a list spells its prefix once and names it with
+  every member. A source or Markdown file past it is `SourceTooLarge`, a Maven
+  dependency unsupported; a table's name is stored once for its declarations.
 - A scan's recovery slots correspond one to one with graph paths. Cached data
   belongs to graph storage; temporary read and resolution buffers do not escape.
 - Progress changes clear the previous byte offset. Diagnostic failure data is

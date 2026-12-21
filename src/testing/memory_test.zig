@@ -69,11 +69,24 @@ const Dense = struct {
     long: usize = 0,
     middle: []const u8 = "",
     unit: []const u8,
-    repeated: usize,
+    repeated: usize = 16 * 1024,
     tail: []const u8 = "",
+    /// What the scan makes of it.
+    outcome: enum { read, too_large, unsupported } = .read,
 };
 const dense = [_]Dense{
     .{ .path = "src/a.rs", .head = "use crate", .unit = "::a", .repeated = 4 * 1024, .tail = ";" },
+    .{ .path = "src/a.rs", .head = "use ", .long = 16 * 1024, .middle = "::{", .unit = "b,", .tail = "};", .outcome = .too_large },
+    .{ .path = "src/a.rs", .head = "mod ", .long = 16 * 1024, .middle = "{", .unit = "use crate::b;", .tail = "}", .outcome = .too_large },
+    .{ .path = "src/a.rs", .head = "", .unit = "mod a{", .repeated = 32 * 1024, .outcome = .too_large },
+    .{ .path = "a.py", .head = "from ", .long = 16 * 1024, .middle = " import ", .unit = "b,", .outcome = .too_large },
+    .{ .path = "a.py", .head = "__all__ = ['b']\nfrom m import ", .unit = "b,", .repeated = 2 * 1024 },
+    .{ .path = "a.nim", .head = "import ", .long = 16 * 1024, .middle = "/[", .unit = "b,", .tail = "]", .outcome = .too_large },
+    .{ .path = "a.zig", .head = "const p = @import(\"", .long = 16 * 1024, .middle = "\");\n", .unit = "const x = p.m;\n", .outcome = .too_large },
+    .{ .path = "a.md", .head = "[a]: ", .long = 16 * 1024, .middle = "\n\n", .unit = "[a] ", .outcome = .too_large },
+    .{ .path = "pom.xml", .head = "<project><properties><p>", .long = 64 * 1024, .middle = "</p></properties><dependencies>", .unit = "<dependency><groupId>${p}</groupId><artifactId>b</artifactId></dependency>", .repeated = 64 * 1024, .tail = "</dependencies></project>", .outcome = .unsupported },
+    .{ .path = "Cargo.toml", .head = "[target.", .long = 16 * 1024, .middle = ".dependencies]\n", .unit = "a=\"1\"\n" },
+    .{ .path = "a.nimble", .head = "feature \"", .long = 16 * 1024, .middle = "\":\n", .unit = "  requires \"a\"\n" },
 };
 
 test "scan memory stays within a multiple of the text, however names are spelled" {
@@ -94,5 +107,7 @@ test "scan memory stays within a multiple of the text, however names are spelled
             std.debug.print("{s} ({s}…): {d} bytes held for {d} of text\n", .{ case.path, case.head, counter.peak_bytes, text.items.len });
             return error.TestUnboundedMemory;
         }
+        try std.testing.expectEqual(case.outcome == .unsupported, graph.unsupported().len > 0);
+        if (case.outcome == .too_large) try f.invalid(&graph, case.path, error.SourceTooLarge) else try std.testing.expectEqual(0, graph.invalid().len);
     }
 }

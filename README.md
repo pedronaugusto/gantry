@@ -114,8 +114,8 @@ a scan because resolution can read a file more than once.
 
 A null reader result records the path in `graph.unread()`. A selected file whose bytes
 are not valid for the format it is read as (a manifest or config that does not parse, a
-literal with an undefined escape, a Go `//go:build` line that is not a constraint) is a
-record in `graph.invalid()`, with its path, phase and `FileError` cause, and gives the
+literal with an undefined escape, a Go `//go:build` line that is not a constraint), or
+whose lists name far more than the file holds, is a record in `graph.invalid()`, with its path, phase and `FileError` cause, and gives the
 scan nothing from that phase: a Go file with a bad constraint is in no package, a broken
 config is as if absent, and the scan goes on. A caller that wants such a scan to fail
 checks that list. A scan fails, with no partial graph, only with a `ScanError` (a selected

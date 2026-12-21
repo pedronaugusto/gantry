@@ -5,6 +5,8 @@ const std = @import("std");
 const p = @import("path.zig");
 const aegis = @import("aegis");
 const references = @import("references.zig");
+const room_module = @import("lang/room.zig");
+const Room = room_module.Room;
 const Spec = types_module.Spec;
 const Context = resolve_module.Context;
 pub const Names = std.StringHashMapUnmanaged(?[]const u8);
@@ -22,9 +24,11 @@ pub fn names(arena: std.mem.Allocator, paths: []const []const u8) std.mem.Alloca
 /// (`references.zig`): a definition read first, a full, collapsed or
 /// shortcut reference taken where its label is defined, at the reference.
 /// Every search for a closer is bounded or remembered, so the time is linear
-/// in the text however many openers lack a closer.
-pub fn links(arena: std.mem.Allocator, text: []const u8) std.mem.Allocator.Error![]const Spec {
+/// in the text however many openers lack a closer. A text whose references
+/// repeat far more destination than it holds is `SourceTooLarge`.
+pub fn links(arena: std.mem.Allocator, text: []const u8) room_module.Error![]const Spec {
     var out: std.ArrayList(Spec) = .empty;
+    var room: Room = .of(text);
     var spans = try CodeSpans.init(arena, text);
     const definitions = try references.read(arena, text);
     var definition: usize = 0;
@@ -84,7 +88,7 @@ pub fn links(arena: std.mem.Allocator, text: []const u8) std.mem.Allocator.Error
             continue;
         }
         if (text[i] == '[') if (try reference(arena, text, i, &definitions)) |found| {
-            try appendDestination(&out, arena, found.destination, i);
+            try appendDestination(&out, &room, arena, found.destination, i);
             i = found.end;
             continue;
         };
@@ -112,7 +116,7 @@ pub fn links(arena: std.mem.Allocator, text: []const u8) std.mem.Allocator.Error
                     if (std.ascii.isWhitespace(c) and depth == 0) break;
                 }
             }
-            try appendDestination(&out, arena, text[start..end], i);
+            try appendDestination(&out, &room, arena, text[start..end], i);
             i = end;
             continue;
         }
@@ -123,9 +127,11 @@ pub fn links(arena: std.mem.Allocator, text: []const u8) std.mem.Allocator.Error
 
 /// A link's destination as a file in the project: its fragment dropped, and
 /// nothing when it is empty, a URL with a scheme, or absolute.
-fn appendDestination(out: *std.ArrayList(Spec), arena: std.mem.Allocator, raw: []const u8, offset: usize) std.mem.Allocator.Error!void {
+fn appendDestination(out: *std.ArrayList(Spec), room: *Room, arena: std.mem.Allocator, raw: []const u8, offset: usize) room_module.Error!void {
     const name = raw[0 .. std.mem.findScalar(u8, raw, '#') orelse raw.len];
-    if (name.len > 0 and std.mem.findScalar(u8, name, ':') == null and name[0] != '/') try out.append(arena, .{ .name = try unescape(arena, name), .offset = offset });
+    if (name.len == 0 or name[0] == '/' or std.mem.findScalar(u8, name, ':') != null) return;
+    try room.take(name.len);
+    try out.append(arena, .{ .name = try unescape(arena, name), .offset = offset });
 }
 
 const Reference = struct { destination: []const u8, end: usize };

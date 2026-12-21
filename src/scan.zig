@@ -24,6 +24,7 @@ const diagnostics = @import("scan/diagnostic.zig");
 const manifests = @import("manifests.zig");
 const path = @import("path.zig");
 const languages = @import("lang.zig");
+const Room = @import("lang/room.zig").Room;
 const frontend_module = @import("frontend.zig");
 const api = @import("scan/options.zig");
 const languageOf = api.languageOf;
@@ -46,8 +47,9 @@ const scratch_kept = 1 << 20;
 
 /// What `imports` fails with: `InvalidEscape` or `InvalidLiteral` for a
 /// string literal recovery cannot decode, `SourceTooLarge` for a file past
-/// what its frontend reads, `FrontendMissing` for a language that needs a
-/// frontend the syntax does not give, or memory.
+/// what its frontend reads or whose lists name far more than it holds,
+/// `FrontendMissing` for a language that needs a frontend the syntax does
+/// not give, or memory.
 pub const ImportsError = error{ InvalidEscape, InvalidLiteral, SourceTooLarge, FrontendMissing, OutOfMemory };
 /// How `imports` reads a source buffer: in a language gantry's byte lexers
 /// read, or by a frontend in its own language.
@@ -80,7 +82,11 @@ fn extract(arena: std.mem.Allocator, frontends: []const Frontend, language: Lang
             const seen = if (recorder) |r| r.observer(arena, index, file, lang, source) else null;
             if (comptime languages.readsThroughFrontend(lang)) {
                 const frontend = frontend_module.find(frontends, lang) orelse return error.FrontendMissing;
-                return frontend.recover(arena, source, seen);
+                const recovery = try frontend.recover(arena, source, seen);
+                // Each member reference repeats its module's name, which the graph copies.
+                var room: Room = .of(source);
+                for (recovery.specs) |spec| try room.take(spec.name.len + (spec.member orelse "").len);
+                return recovery;
             } else {
                 const module = @field(languages, @tagName(lang));
                 return module.recoverTokens(arena, source, try module.lex(arena, source, seen));
@@ -344,7 +350,13 @@ fn readManifests(w: std.mem.Allocator, arena: std.mem.Allocator, g: *Graph, opti
                 return error.UnsupportedImport;
             }
             for (declared.unsupported) |record| try unsupported.append(arena, .{ .from = p, .offset = record.offset, .expression = record.expression });
-            for (declared.dependencies) |dep| try deps.append(arena, .{ .manifest = p, .name = try arena.dupe(u8, dep.name), .source = try arena.dupe(u8, dep.source), .requirement = try arena.dupe(u8, dep.requirement), .group = try arena.dupe(u8, dep.group), .origin = dep.origin });
+            // The declarations of one table share its name, and so do their copies.
+            var groups: std.AutoHashMapUnmanaged(struct { usize, usize }, []const u8) = .empty;
+            for (declared.dependencies) |dep| {
+                const group = try groups.getOrPut(s, .{ @intFromPtr(dep.group.ptr), dep.group.len });
+                if (!group.found_existing) group.value_ptr.* = try arena.dupe(u8, dep.group);
+                try deps.append(arena, .{ .manifest = p, .name = try arena.dupe(u8, dep.name), .source = try arena.dupe(u8, dep.source), .requirement = try arena.dupe(u8, dep.requirement), .group = group.value_ptr.*, .origin = dep.origin });
+            }
             if (declared.name) |name| try packages.append(arena, .{ .manifest = p, .name = try arena.dupe(u8, name) });
         }
     }
@@ -425,7 +437,11 @@ fn readSources(gpa: std.mem.Allocator, arena: std.mem.Allocator, g: *Graph, opti
         }
         if (links) {
             progress.at(.links, p);
-            for (try recover.links(s, text)) |spec| {
+            const found = recover.links(s, text) catch |err| empty: {
+                try progress.tolerate(err);
+                break :empty &.{};
+            };
+            for (found) |spec| {
                 if (try recover.linkTarget(ctx, &indexes.index, p, spec)) |target| if (!std.mem.eql(u8, target, p)) try edges.append(gpa, .{ .from = from, .to = indexes.position.get(target).?, .kind = .link });
             }
         }

@@ -11,15 +11,19 @@ fn module(arena: std.mem.Allocator, ts: []const l.Token, pos: *usize) ![]const u
 }
 const types = @import("../types.zig");
 const Spec = types.Spec;
+const room_module = @import("room.zig");
+const Room = room_module.Room;
 /// The token stream recovery reads; `seen` observes it as it grows.
 pub fn lex(arena: std.mem.Allocator, source: []const u8, seen: ?*l.Observer) std.mem.Allocator.Error![]const l.Token {
     return l.lexSeen(.python, arena, source, seen);
 }
-pub fn recover(arena: std.mem.Allocator, source: []const u8) std.mem.Allocator.Error!types.Recovery {
+pub fn recover(arena: std.mem.Allocator, source: []const u8) room_module.Error!types.Recovery {
     return recoverTokens(arena, source, try lex(arena, source, null));
 }
-pub fn recoverTokens(arena: std.mem.Allocator, source: []const u8, ts: []const l.Token) std.mem.Allocator.Error!types.Recovery {
+/// A file whose `from` lists name far more than it holds is `SourceTooLarge`.
+pub fn recoverTokens(arena: std.mem.Allocator, source: []const u8, ts: []const l.Token) room_module.Error!types.Recovery {
     var out: std.ArrayList(Spec) = .empty;
+    var room: Room = .of(source);
     var unsupported: std.ArrayList(types.UnsupportedReference) = .empty;
     // Most files never spell it: their blocks are not looked for.
     const checking = if (std.mem.find(u8, source, "TYPE_CHECKING") != null) try typeChecking(arena, source, ts) else &.{};
@@ -88,6 +92,7 @@ pub fn recoverTokens(arena: std.mem.Allocator, source: []const u8, ts: []const l
                 if (ts[j].kind != .word) break;
                 const child = ts[j].text;
                 const separator = if (base.len == 0 or std.mem.endsWith(u8, base, ".")) "" else ".";
+                try room.take(base.len + child.len);
                 try out.append(arena, .{ .name = try arena.print("{s}{s}{s}", .{ base, separator, child }), .offset = t.offset, .form = .python, .kind = kind });
                 j += 1;
                 if (j < ts.len and ts[j].is("as")) j = @min(j + 2, ts.len);
