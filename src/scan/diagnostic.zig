@@ -87,7 +87,7 @@ pub const FileError = error{
     /// A source file past the size its language's frontend reads, or one
     /// whose lists name far more than it holds: `from a import b, c` spells
     /// `a` once and names it twice, and what a file names is held to 64
-    /// times its length and 16 KiB.
+    /// times its length plus 16 KiB.
     SourceTooLarge,
     /// A Go `//go:build` line that is not a constraint, or a second one.
     InvalidBuildConstraint,

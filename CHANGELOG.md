@@ -8,11 +8,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
-- `manifests.Declarations.name`: what an import of the manifest's own package names it by (a crate's library, an npm package with `exports`, a Python project, a Go module, a ZON or Nimble package), null for Maven and Gradle.
+- `manifests.Declarations.name`: what an import of the manifest's own package names it by (a crate's library, an npm package with `exports`, a Python project, a Go module, a ZON or Nimble package), null for Maven and Gradle. A name whose escape TOML does not define makes a `Cargo.toml` or `pyproject.toml` `error.InvalidEscape`, as one in a requirement does.
 
 ### Changed
 
-- The names a scan builds from a file take memory in proportion to the file's length, whatever its import lists, module scopes, reference links, Zig member references or Maven properties repeat. A source or Markdown file whose names pass 64 times its length and 16 KiB is a `SourceTooLarge` record in `Graph.invalid` (and the error `gantry.imports` returns), and a `pom.xml` dependency past it is unsupported.
+- The names a scan builds from a file take memory in proportion to the file's length, whatever its import lists, module scopes, reference links, Zig member references or Maven properties repeat. A source or Markdown file whose names pass 64 times its length plus 16 KiB is a `SourceTooLarge` record in `Graph.invalid` (and the error `gantry.imports` returns), and a `pom.xml` dependency past it is unsupported.
 - A `build.zig.zon` nested more than 128 deep is `error.InvalidManifest`, so reading one takes a bounded call stack whatever its bytes.
 - Resolving a reference keeps no memory for the spellings it tried, and tries none longer than every selected path: a long Rust `use` path costs time and memory in proportion to its length.
 
