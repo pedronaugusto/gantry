@@ -75,3 +75,29 @@ test "conflicting workspace replacements leave the import unresolved and record 
     try std.testing.expectEqual(1, graph.references().len);
     try std.testing.expect(!graph.references()[0].resolved);
 }
+
+test "a Go import that is no path inside its module is an unresolved reference" {
+    var graph = try (f.Fixture{ .items = &.{
+        .{ .path = "app/go.mod", .text = "module example.org/app\nrequire example.org/dep v1.0.0\nreplace example.org/dep => ../dep\n" },
+        .{ .path = "app/a.go", .text =
+        \\package app
+        \\import (
+        \\ "example.org/app//pkg"
+        \\ "example.org/app/../../x"
+        \\ "example.org/app/../dep/pkg"
+        \\ `example.org/app/a\b`
+        \\ "example.org/dep//pkg"
+        \\ "example.org/dep/../../x"
+        \\ "example.org/app/pkg"
+        \\)
+        },
+        .{ .path = "app/pkg/a.go", .text = "package pkg" },
+        .{ .path = "dep/pkg/a.go", .text = "package pkg" },
+    } }).scan(a, .{});
+    defer graph.deinit();
+    try std.testing.expectEqual(7, graph.references().len);
+    for (graph.references()) |ref| try std.testing.expectEqual(std.mem.eql(u8, ref.name, "example.org/app/pkg"), ref.resolved);
+    try std.testing.expectEqual(1, graph.edges().len);
+    try f.edge(&graph, "app/a.go", "app/pkg/a.go", .import, 1);
+    try std.testing.expectEqual(0, graph.invalid().len);
+}

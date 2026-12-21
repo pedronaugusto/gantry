@@ -26,6 +26,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A `build.zig.zon` nested more than 128 deep is `error.InvalidManifest`, so reading one takes a bounded call stack whatever its bytes.
 - `build.notification` reads a frame of any allowed length through a reader with any buffer, none included. A build that failed to configure is `error.BuildConfigurationFailed` before its errors are read, and an error releases a path already read.
 - Markdown recovery reads a line of code between backticks (```` ```npm install``` ````) as a code span, never as the start of a fence, and closes a fence only at a run with nothing after it, as CommonMark does; the links after either are read.
+### Fixed
+
+- A Go import that is no path inside its module (`m//pkg`, `m/../x`, a backslash) is an unresolved reference. It failed the whole scan with `error.InvalidPath`, or resolved to a package outside the module.
 
 ## [0.5.0] - 2026-12-18
 

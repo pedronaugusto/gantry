@@ -17,9 +17,10 @@ pub const Spec = frontend.Spec;
 pub const ImportExpression = frontend.ImportExpression;
 pub const UnsupportedReference = frontend.UnsupportedReference;
 pub const Recovery = frontend.Recovery;
-/// What resolving one reference to selected files fails with: a spelling
-/// that is no path, two workspace replacements that disagree, or memory.
-pub const ResolveError = error{ InvalidPath, ConflictingReplacement, OutOfMemory };
+/// What resolving one reference to selected files fails with: two workspace
+/// replacements that disagree, or memory. A spelling that is no path resolves
+/// to nothing.
+pub const ResolveError = error{ ConflictingReplacement, OutOfMemory };
 pub const Edge = struct { from: []const u8, to: []const u8, kind: Kind = .import, count: ReferenceCount = .fromRaw(1) };
 pub const Reference = struct {
     from: []const u8,

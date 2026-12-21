@@ -37,9 +37,20 @@ pub fn recoverTokens(arena: std.mem.Allocator, source: []const u8, ts: []const l
 }
 
 const p = @import("../path.zig");
+/// The selected files of the package at `tail` in the module at `root`: none
+/// where a module nested in it owns the folder, or where `tail` is no path
+/// inside the module (`m//x`, `m/../x`), which Go refuses as an import.
+fn package(c: anytype, root: []const u8, tail: []const u8) std.mem.Allocator.Error![]const []const u8 {
+    const key = path_module.join(c.allocator, root, tail, "") catch |err| switch (err) {
+        error.InvalidPath => return &.{},
+        else => |e| return e,
+    };
+    if (!p.within(root, key)) return &.{};
+    for (c.go_modules) |other| if (other.root.len > root.len and p.within(other.root, key)) return &.{};
+    const files = c.packages.get(key) orelse return &.{};
+    return c.allocator.dupe([]const u8, files.items);
+}
 pub fn resolve(c: anytype, from: []const u8, spec: Spec) types.ResolveError![]const []const u8 {
-    var out: std.ArrayList([]const u8) = .empty;
-    const a = c.allocator;
     const name = spec.name;
     var owner: ?config.Module = null;
     for (c.go_modules) |m| if (p.within(m.root, from) and (owner == null or m.root.len > owner.?.root.len)) {
@@ -80,11 +91,7 @@ pub fn resolve(c: anytype, from: []const u8, spec: Spec) types.ResolveError![]co
     if (chosen) |main| {
         // Workspace members (and the importing main module itself) use their
         // workspace version, regardless of requirements or replacements.
-        const tail = if (name.len == main.name.len) "" else name[main.name.len + 1 ..];
-        const key = try path_module.join(a, main.root, tail, "");
-        for (c.go_modules) |other| if (other.root.len > main.root.len and p.within(other.root, key)) return &.{};
-        if (c.packages.get(key)) |files| try out.appendSlice(a, files.items);
-        return out.toOwnedSlice(a);
+        return package(c, main.root, if (name.len == main.name.len) "" else name[main.name.len + 1 ..]);
     }
     if (dependency.len == 0) return &.{};
     var route = config.replacement(m.replacements, dependency, version);
@@ -101,10 +108,6 @@ pub fn resolve(c: anytype, from: []const u8, spec: Spec) types.ResolveError![]co
         route = config.replacement(w.replacements, dependency, version) orelse workspace_route;
     }
     const root = if (route) |r| r.root orelse return &.{} else if (chosen) |v| v.root else return &.{};
-    const tail = if (name.len == dependency.len) "" else name[dependency.len + 1 ..];
-    const key = try path_module.join(a, root, tail, "");
-    for (c.go_modules) |other| if (other.root.len > root.len and p.within(other.root, key)) return &.{};
-    if (c.packages.get(key)) |files| try out.appendSlice(a, files.items);
-    return out.toOwnedSlice(a);
+    return package(c, root, if (name.len == dependency.len) "" else name[dependency.len + 1 ..]);
 }
 pub const extensions = &[_][]const u8{".go"};
