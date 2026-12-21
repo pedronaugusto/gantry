@@ -16,39 +16,42 @@ pub const load = configuration.load;
 pub const LoadError = configuration.LoadError;
 
 /// The path of the configuration a build's protocol output names: a handshake of this Zig's
-/// build protocol, then one configuration message. Every frame is bounded; a build that failed
-/// to configure is `error.BuildConfigurationFailed`.
+/// build protocol, then one configuration message. Every frame is bounded, and read into memory
+/// here or on `a`, so `reader` needs no buffer of its own. A build that failed to configure is
+/// `error.BuildConfigurationFailed` as soon as it says so, the errors it sends left unread.
 pub fn notification(a: std.mem.Allocator, reader: *Io.Reader) ![]const u8 {
     var handshake = false;
     var path: ?[]const u8 = null;
+    errdefer if (path) |held| a.free(held);
     var frames: usize = 0;
     while (true) {
-        if (reader.peekByte()) |_| {} else |err| switch (err) {
-            error.EndOfStream => break,
-            else => return err,
-        }
-        const header = reader.takeStruct(std.zig.Server.Message.Header, .little) catch |err| switch (err) {
-            error.EndOfStream => return error.TruncatedProtocolFrame,
-            else => return err,
-        };
+        var bytes: [@sizeOf(std.zig.Server.Message.Header)]u8 = undefined;
+        const got = try reader.readSliceShort(&bytes);
+        if (got == 0) break;
+        if (got < bytes.len) return error.TruncatedProtocolFrame;
+        var fields: Io.Reader = .fixed(&bytes);
+        const header = try fields.takeStruct(std.zig.Server.Message.Header, .little);
         frames += 1;
         if (frames > 64 or header.bytes_len > 8 * 1024 * 1024) return error.ProtocolFrameTooLong;
-        const body = reader.take(header.bytes_len) catch |err| switch (err) {
-            error.EndOfStream => return error.TruncatedProtocolFrame,
-            else => return err,
-        };
         switch (header.tag) {
             .bsp_handshake => {
-                if (handshake or path != null or body.len != @sizeOf(std.zig.Server.Message.Handshake)) return error.MalformedBuildHandshake;
-                var input = Io.Reader.fixed(body);
-                const hello = try input.takeStruct(std.zig.Server.Message.Handshake, .little);
+                if (handshake or path != null or header.bytes_len != @sizeOf(std.zig.Server.Message.Handshake)) return error.MalformedBuildHandshake;
+                const hello = reader.takeStruct(std.zig.Server.Message.Handshake, .little) catch |err| switch (err) {
+                    error.EndOfStream => return error.TruncatedProtocolFrame,
+                    else => return err,
+                };
                 if (hello.version != std.zig.Server.build_system_version) return error.UnsupportedBuildProtocol;
                 if (hello.flags.unused != 0) return error.UnsupportedBuildProtocol;
                 handshake = true;
             },
             .bsp_configuration => {
-                if (!handshake or path != null or body.len == 0 or body.len > 32768 or std.mem.findScalar(u8, body, 0) != null) return error.MalformedConfigurationPath;
-                path = try a.dupe(u8, body);
+                if (!handshake or path != null or header.bytes_len == 0 or header.bytes_len > 32768) return error.MalformedConfigurationPath;
+                const named_path = reader.readAllocAll(a, header.bytes_len) catch |err| switch (err) {
+                    error.EndOfStream => return error.TruncatedProtocolFrame,
+                    else => return err,
+                };
+                path = named_path;
+                if (std.mem.findScalar(u8, named_path, 0) != null) return error.MalformedConfigurationPath;
             },
             .bsp_configuration_failed => return error.BuildConfigurationFailed,
             // Compiler messages are not build-system handshake/configuration.

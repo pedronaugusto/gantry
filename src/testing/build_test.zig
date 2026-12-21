@@ -83,6 +83,54 @@ test "a build's protocol output names its configuration after a handshake, and n
     try std.testing.expectError(error.MissingBuildConfiguration, build.notification(a, &reader));
 }
 
+test "a frame longer than the reader's buffer is read all the same" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const long: [300]u8 = @splat('c');
+    const errors: [8192]u8 = @splat(0);
+    var buffer: [64]u8 = undefined;
+    for ([_]usize{ 0, 1, buffer.len }) |capacity| {
+        var good: std.Io.Writer.Allocating = .init(a);
+        try handshake(&good.writer);
+        try frame(&good.writer, .bsp_configuration, &long);
+        var whole: std.Io.Reader = .fixed(good.written());
+        var reader = whole.limited(.unlimited, buffer[0..capacity]);
+        try std.testing.expectEqualStrings(&long, try build.notification(a, &reader.interface));
+        var failed: std.Io.Writer.Allocating = .init(a);
+        try handshake(&failed.writer);
+        try frame(&failed.writer, .bsp_configuration_failed, &errors);
+        whole = .fixed(failed.written());
+        reader = whole.limited(.unlimited, buffer[0..capacity]);
+        try std.testing.expectError(error.BuildConfigurationFailed, build.notification(a, &reader.interface));
+    }
+}
+
+fn notify(gpa: std.mem.Allocator, output: []const u8, want: anyerror) !void {
+    var reader: std.Io.Reader = .fixed(output);
+    if (build.notification(gpa, &reader)) |path| {
+        gpa.free(path);
+        return error.TestExpectedError;
+    } else |err| {
+        if (err == error.OutOfMemory) return error.OutOfMemory;
+        try std.testing.expectEqual(want, err);
+    }
+}
+
+test "a configuration path is released when what follows it fails" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var twice: std.Io.Writer.Allocating = .init(arena.allocator());
+    try handshake(&twice.writer);
+    try frame(&twice.writer, .bsp_configuration, "/cache/c/configuration");
+    try frame(&twice.writer, .bsp_configuration, "/cache/c/configuration");
+    try std.testing.checkAllAllocationFailures(std.testing.allocator, notify, .{ twice.written(), error.MalformedConfigurationPath });
+    var zero: std.Io.Writer.Allocating = .init(arena.allocator());
+    try handshake(&zero.writer);
+    try frame(&zero.writer, .bsp_configuration, "/cache\x00c");
+    try std.testing.checkAllAllocationFailures(std.testing.allocator, notify, .{ zero.written(), error.MalformedConfigurationPath });
+}
+
 test "build protocol distinguishes compiler messages and rejects truncated unknown version and oversized frames" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
