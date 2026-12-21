@@ -264,25 +264,67 @@ fn crateName(word: []const u8) bool {
 }
 
 const p = @import("../path.zig");
+/// Whether `folder` is a package's: its manifest is selected, or no `src`
+/// holds it, where every folder is a module's.
+fn packageFolder(c: anytype, folder: []const u8) std.mem.Allocator.Error!bool {
+    if ((try c.candidate(folder, "Cargo.toml", &.{""})) != null) return true;
+    var above = folder;
+    while (above.len > 0) : (above = p.dir(above)) if (std.mem.eql(u8, p.base(above), "src")) return false;
+    return true;
+}
+/// Whether each `.rs` file in `folder` is the root of a crate of its own, as
+/// Cargo finds a package's targets: `tests`, `benches` and `examples` beside
+/// the manifest, and `src/bin`.
+fn targetFolder(c: anytype, folder: []const u8) std.mem.Allocator.Error!bool {
+    const name = p.base(folder);
+    if (std.mem.eql(u8, name, "bin")) return std.mem.eql(u8, p.base(p.dir(folder)), "src");
+    for ([_][]const u8{ "tests", "benches", "examples" }) |target| {
+        if (std.mem.eql(u8, name, target)) return packageFolder(c, p.dir(folder));
+    }
+    return false;
+}
+/// Whether `from` is a crate's root, whose modules lie beside it: `lib.rs`,
+/// `main.rs`, a file of a target folder, or a package's `build.rs`.
+fn crateFile(c: anytype, from: []const u8) std.mem.Allocator.Error!bool {
+    const name = p.base(from);
+    if (std.mem.eql(u8, name, "lib.rs") or std.mem.eql(u8, name, "main.rs")) return true;
+    if (std.mem.eql(u8, name, "build.rs") and try packageFolder(c, p.dir(from))) return true;
+    return targetFolder(c, p.dir(from));
+}
+/// The folder `crate::` starts from in `from`: the nearest `src`, or in a
+/// target folder that folder, or the one below it that holds a `main.rs`.
+fn crateFolder(c: anytype, from: []const u8) std.mem.Allocator.Error![]const u8 {
+    const dir = p.dir(from);
+    const name = p.base(from);
+    const root = try crateFile(c, from);
+    if (root and !std.mem.eql(u8, name, "lib.rs") and !std.mem.eql(u8, name, "main.rs")) return dir;
+    var below: []const u8 = "";
+    var folder = dir;
+    while (folder.len > 0) : (folder = p.dir(folder)) {
+        if (std.mem.eql(u8, p.base(folder), "src")) return folder;
+        if (try targetFolder(c, folder)) {
+            if (below.len > 0 and (try c.candidate(below, "main.rs", &.{""})) != null) return below;
+            return folder;
+        }
+        below = folder;
+    }
+    return if (root) dir else "";
+}
 pub fn resolve(c: anytype, from: []const u8, spec: Spec) types.ResolveError![]const []const u8 {
+    if (spec.form == .rust_crate) return &.{};
     var out: std.ArrayList([]const u8) = .empty;
     const a = c.allocator;
-    const dir = p.dir(from);
     const name = spec.name;
-    var root = dir;
-    while (root.len > 0 and !std.mem.eql(u8, p.base(root), "src")) root = p.dir(root);
-    const filename = p.base(from);
-    var module_dir = dir;
-    if (!std.mem.eql(u8, filename, "mod.rs") and !std.mem.eql(u8, filename, "lib.rs") and !std.mem.eql(u8, filename, "main.rs")) module_dir = from[0 .. from.len - 3];
-    if (spec.scope.len > 0) module_dir = try std.mem.join(a, "/", &.{ module_dir, spec.scope });
-    if (spec.form == .rust_crate) return &.{};
+    var module_dir = p.dir(from);
+    if (!std.mem.eql(u8, p.base(from), "mod.rs") and !try crateFile(c, from)) module_dir = from[0 .. from.len - ".rs".len];
+    if (spec.scope.len > 0) module_dir = if (module_dir.len == 0) spec.scope else try std.mem.join(a, "/", &.{ module_dir, spec.scope });
     if (spec.form == .rust_mod) {
         if (try c.candidate(module_dir, name, &.{ ".rs", "/mod.rs" })) |v| try out.append(a, v);
     } else {
         var s = name;
         var base_dir = module_dir;
         if (std.mem.startsWith(u8, s, "crate::")) {
-            base_dir = root;
+            base_dir = try crateFolder(c, from);
             s = s[7..];
         } else if (std.mem.startsWith(u8, s, "self::")) s = s[6..] else while (std.mem.startsWith(u8, s, "super::")) {
             base_dir = p.dir(base_dir);

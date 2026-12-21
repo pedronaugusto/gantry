@@ -158,6 +158,47 @@ test "Rust file modules directories super and use symbol suffixes" {
     try f.edge(&graph, "src/a.rs", "src/util/mod.rs", .import, 1);
     try f.edge(&graph, "src/a/child.rs", "src/a/sibling.rs", .import, 1);
 }
+test "Rust modules of a package's tests, benches, examples, binaries and build script lie beside their file" {
+    var graph = try (f.Fixture{ .items = &.{
+        .{ .path = "tests/integration.rs", .text = "mod common; use crate::common::Thing;" },
+        .{ .path = "tests/common/mod.rs", .text = "mod deep; use crate::common::deep::Thing;" },
+        .{ .path = "tests/common/deep.rs" },
+        .{ .path = "benches/speed.rs", .text = "mod data;" },
+        .{ .path = "benches/data/mod.rs" },
+        .{ .path = "examples/demo.rs", .text = "mod shown;" },
+        .{ .path = "examples/shown.rs" },
+        .{ .path = "build.rs", .text = "mod generate; mod inline { mod nested; }" },
+        .{ .path = "generate.rs" },
+        .{ .path = "inline/nested.rs" },
+        .{ .path = "src/util.rs" },
+        .{ .path = "src/bin/tool.rs", .text = "mod util; use crate::util::Thing;" },
+        .{ .path = "src/bin/util.rs" },
+        .{ .path = "src/bin/multi/main.rs", .text = "mod args; use crate::args::Thing;" },
+        .{ .path = "src/bin/multi/args.rs" },
+        // Inside `src` these names are modules, unless a package lies there.
+        .{ .path = "src/tests/unit.rs", .text = "mod inner; use crate::util::Thing;" },
+        .{ .path = "src/tests/unit/inner.rs" },
+        .{ .path = "src/build.rs", .text = "mod step;" },
+        .{ .path = "src/build/step.rs" },
+        .{ .path = "src/crates/x/Cargo.toml" },
+        .{ .path = "src/crates/x/tests/it.rs", .text = "mod common;" },
+        .{ .path = "src/crates/x/tests/common.rs" },
+    } }).scan(a, .{ .manifests = false });
+    defer graph.deinit();
+    try f.edge(&graph, "tests/integration.rs", "tests/common/mod.rs", .import, 2);
+    try f.edge(&graph, "tests/common/mod.rs", "tests/common/deep.rs", .import, 2);
+    try f.edge(&graph, "benches/speed.rs", "benches/data/mod.rs", .import, 1);
+    try f.edge(&graph, "examples/demo.rs", "examples/shown.rs", .import, 1);
+    try f.edge(&graph, "build.rs", "generate.rs", .import, 1);
+    try f.edge(&graph, "build.rs", "inline/nested.rs", .import, 1);
+    try f.edge(&graph, "src/bin/tool.rs", "src/bin/util.rs", .import, 2);
+    try f.edge(&graph, "src/bin/multi/main.rs", "src/bin/multi/args.rs", .import, 2);
+    try f.edge(&graph, "src/tests/unit.rs", "src/tests/unit/inner.rs", .import, 1);
+    try f.edge(&graph, "src/tests/unit.rs", "src/util.rs", .import, 1);
+    try f.edge(&graph, "src/build.rs", "src/build/step.rs", .import, 1);
+    try f.edge(&graph, "src/crates/x/tests/it.rs", "src/crates/x/tests/common.rs", .import, 1);
+    try eq(12, graph.edges().len);
+}
 test "path normalization stays inside root and input aliases coalesce" {
     const norm = try g.path.normalize(a, "src/../lib/./x.zig");
     defer a.free(norm);
