@@ -246,7 +246,7 @@ fn fill(gpa: std.mem.Allocator, w: std.mem.Allocator, g: *Graph, reader: anytype
     const nim_configs = try config_module_.load(w, gpa, g.paths, reader, Reader.readFile, progress);
     progress.at(.resolution, null);
     const index = try recover.names(w, g.paths);
-    const base_ctx: resolver.Context = .{ .allocator = w, .files = &g.files, .packages = &packages, .go_modules = modules.items, .go_workspaces = workspaces.items, .named_modules = options.named_modules, .named_from = named_from, .include_roots = options.include_roots, .python_roots = options.python_roots, .python_initializers = options.python_initializers, .ts_configs = configs, .nim_configs = nim_configs };
+    const base_ctx: resolver.Context = .{ .allocator = w, .files = &g.files, .longest = resolver.longest(g.paths), .packages = &packages, .go_modules = modules.items, .go_workspaces = workspaces.items, .named_modules = options.named_modules, .named_from = named_from, .include_roots = options.include_roots, .python_roots = options.python_roots, .python_initializers = options.python_initializers, .ts_configs = configs, .nim_configs = nim_configs };
     var test_files = try code_kind_module.rustFiles(w, gpa, a, g.paths, base_ctx, reader, Reader.readFile, cached, progress, &recorder);
     // The caller's test paths, matched once per file rather than per import.
     if (test_paths.len > 0) for (g.paths) |file| for (test_paths) |pattern| if (pattern.matches(file)) {

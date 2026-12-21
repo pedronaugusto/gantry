@@ -1,6 +1,7 @@
 const lexer_module = @import("../lexer.zig");
 const std = @import("std");
 const g = @import("../gantry.zig");
+const f = @import("support.zig");
 const Counting = @import("shakedown").alloc.Counting;
 const a = std.testing.allocator;
 
@@ -58,4 +59,40 @@ test "scan returns a large file's scratch before reading the next" {
     const tokens = 100_002 * @sizeOf(lexer_module.Token);
     try std.testing.expect(module.counter.peak_bytes > tokens);
     try std.testing.expect(module.after_big - module.before_big < tokens / 2);
+}
+
+/// A file that is `head`, `long` bytes of one name, `middle`, `unit` over and
+/// over for `repeated` bytes, and `tail`.
+const Dense = struct {
+    path: []const u8,
+    head: []const u8,
+    long: usize = 0,
+    middle: []const u8 = "",
+    unit: []const u8,
+    repeated: usize,
+    tail: []const u8 = "",
+};
+const dense = [_]Dense{
+    .{ .path = "src/a.rs", .head = "use crate", .unit = "::a", .repeated = 4 * 1024, .tail = ";" },
+};
+
+test "scan memory stays within a multiple of the text, however names are spelled" {
+    for (dense) |case| {
+        var text: std.ArrayList(u8) = .empty;
+        defer text.deinit(a);
+        try text.appendSlice(a, case.head);
+        try text.appendNTimes(a, 'a', case.long);
+        try text.appendSlice(a, case.middle);
+        for (0..case.repeated / case.unit.len) |_| try text.appendSlice(a, case.unit);
+        try text.appendSlice(a, case.tail);
+        const fixture: f.Fixture = .{ .items = &.{.{ .path = case.path, .text = text.items }} };
+        var counter: Counting = .init(a);
+        var graph = try fixture.scan(counter.allocator(), .{ .kinds = &.{ .import, .@"test", .link } });
+        defer graph.deinit();
+        // A scan's own storage, then tokens, records and names by the byte.
+        if (counter.peak_bytes > 4 * 1024 * 1024 + 512 * text.items.len) {
+            std.debug.print("{s} ({s}…): {d} bytes held for {d} of text\n", .{ case.path, case.head, counter.peak_bytes, text.items.len });
+            return error.TestUnboundedMemory;
+        }
+    }
 }

@@ -33,6 +33,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A JavaScript regular expression after `[`, `=>` or a binary operator is read as one, and a `/` after a template literal or closing a JSX tag as none. A backtick or quote inside such an expression opened a literal that hid the imports after it.
 - A JavaScript or TypeScript import of `.` or `..` names the importer's folder or its parent, by the index file there, as Node and TypeScript resolve it. It was unresolved, or resolved against a config's `baseUrl`.
 - The modules of a Rust file in a package's `tests`, `benches`, `examples` or `src/bin`, and of its `build.rs`, resolve beside that file, and `crate::` there starts at that crate's folder, as Cargo and rustc read them. `mod common;` in `tests/it.rs` gave no edge, and `crate::x` in `src/bin/tool.rs` could give one to `src/x.rs`.
+- Resolving a reference keeps no memory for the spellings it tried, and tries none longer than every selected path: a long Rust `use` path costs time and memory in proportion to its length.
 
 ## [0.5.0] - 2026-12-18
 

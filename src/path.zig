@@ -6,16 +6,34 @@ pub const Error = error{ InvalidPath, OutOfMemory };
 /// backslash and NUL. A colon anywhere else is an ordinary byte.
 pub fn normalize(gpa: std.mem.Allocator, raw: []const u8) Error![]const u8 {
     if (!valid(raw)) return error.InvalidPath;
-    var parts: std.ArrayList([]const u8) = .empty;
-    defer parts.deinit(gpa);
-    var it = std.mem.splitScalar(u8, raw, '/');
-    while (it.next()) |part| {
+    const out = try gpa.dupe(u8, raw);
+    errdefer gpa.free(out);
+    const len = try fold(out);
+    return if (len == out.len) out else try gpa.realloc(out, len);
+}
+/// Resolves `raw`'s empty, `.` and `..` parts in place and gives the length
+/// left. What is kept never moves past where it was read.
+fn fold(raw: []u8) error{InvalidPath}!usize {
+    var len: usize = 0;
+    var start: usize = 0;
+    while (start < raw.len) {
+        const end = std.mem.findScalarPos(u8, raw, start, '/') orelse raw.len;
+        const part = raw[start..end];
+        start = end + 1;
         if (part.len == 0 or std.mem.eql(u8, part, ".")) continue;
         if (std.mem.eql(u8, part, "..")) {
-            if (parts.pop() == null) return error.InvalidPath;
-        } else try parts.append(gpa, part);
+            if (len == 0) return error.InvalidPath;
+            len = std.mem.findScalarLast(u8, raw[0..len], '/') orelse 0;
+            continue;
+        }
+        if (len > 0) {
+            raw[len] = '/';
+            len += 1;
+        }
+        @memmove(raw[len..][0..part.len], part);
+        len += part.len;
     }
-    return std.mem.join(gpa, "/", parts.items);
+    return len;
 }
 /// Whether `normalize` takes these bytes, before traversal is resolved.
 pub fn valid(raw: []const u8) bool {

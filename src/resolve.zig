@@ -10,9 +10,18 @@ const t = @import("types.zig");
 pub const PythonInitializers = enum { ancestors, explicit, modulefinder };
 pub const NamedModule = struct { name: []const u8, path: []const u8, from: []const u8 = "**" };
 pub const GoModule = config_module.Module;
+/// The length of the longest of `paths`, for `Context.longest`.
+pub fn longest(paths: []const []const u8) usize {
+    var most: usize = 0;
+    for (paths) |path| most = @max(most, path.len);
+    return most;
+}
 pub const Context = struct {
     allocator: std.mem.Allocator,
     files: *const std.StringHashMapUnmanaged(void),
+    /// The longest selected path's length: a name of plain parts that is
+    /// longer names none of them.
+    longest: usize = std.math.maxInt(usize),
     packages: *const std.StringHashMapUnmanaged(std.ArrayList([]const u8)),
     go_modules: []const GoModule,
     go_workspaces: []const config_module.Workspace = &.{},
@@ -26,13 +35,22 @@ pub const Context = struct {
     ts_configs: []const tsconfig_module.Config = &.{},
     nim_configs: []const config_module_.Config = &.{},
     java_packages: *const std.StringHashMapUnmanaged(std.ArrayList([]const u8)) = &.empty,
+    /// The selected file `name` and one of `suffixes` spell under `root`. A
+    /// miss frees what it allocated, newest first, so that a long name tried
+    /// many ways keeps nothing in an arena.
     pub fn candidate(c: Context, root: []const u8, name: []const u8, suffixes: []const []const u8) std.mem.Allocator.Error!?[]const u8 {
         for (suffixes) |suffix| {
-            const norm = path_module.join(c.allocator, root, name, suffix) catch |err| switch (err) {
+            const raw = path_module.spell(c.allocator, root, name, suffix) catch |err| switch (err) {
+                error.InvalidPath => return null,
+                else => |e| return e,
+            };
+            defer c.allocator.free(raw);
+            const norm = p.normalize(c.allocator, raw) catch |err| switch (err) {
                 error.InvalidPath => continue,
                 else => |e| return e,
             };
             if (c.files.contains(norm)) return norm;
+            c.allocator.free(norm);
         }
         return null;
     }
@@ -49,9 +67,9 @@ pub const Context = struct {
             try out.append(c.allocator, v);
             if (c.python_initializers == .explicit) return;
             var parent = p.dir(rel);
-            while (parent.len > 0) {
+            while (parent.len > 0) : (parent = p.dir(parent)) {
+                if (parent.len > c.longest) continue;
                 if (try c.candidate(root, parent, &.{"/__init__.py"})) |init| try out.append(c.allocator, init);
-                parent = p.dir(parent);
             }
         }
     }

@@ -120,6 +120,7 @@ pub fn resolve(c: anytype, from: []const u8, spec: Spec) types.ResolveError![]co
             const substituted = try std.mem.replaceOwned(u8, c.allocator, replacement, "*", capture);
             target = try file(c, cfg.base_url orelse cfg.paths_root, substituted);
             if (target != null) break;
+            c.allocator.free(substituted);
         };
         if (target == null) if (cfg.base_url) |base| {
             target = try file(c, base, name);

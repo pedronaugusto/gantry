@@ -331,12 +331,12 @@ pub fn resolve(c: anytype, from: []const u8, spec: Spec) types.ResolveError![]co
             s = s[7..];
         }
         var rel: []const u8 = try std.mem.replaceOwned(u8, a, s, "::", "/");
-        while (rel.len > 0) {
+        while (rel.len > 0) : (rel = p.dir(rel)) {
+            if (rel.len > c.longest) continue;
             if (try c.candidate(base_dir, rel, &.{ ".rs", "/mod.rs" })) |v| {
                 try out.append(a, v);
                 break;
             }
-            rel = p.dir(rel);
         }
     }
     return out.toOwnedSlice(a);
