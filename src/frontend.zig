@@ -67,7 +67,8 @@ pub const ImportExpression = enum {
     java_for_name,
     /// A `.loadClass(` call on a class loader.
     java_load_class,
-    /// A `pom.xml` dependency naming a property its file does not define.
+    /// A `pom.xml` dependency naming a property its file does not define, or
+    /// whose properties expand far past the file's own length.
     maven_dependency,
     /// A Gradle `dependencies` statement that is not a literal declaration.
     gradle_dependency,
