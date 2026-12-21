@@ -330,6 +330,13 @@ pub fn compact(tokens: []Token) []Token {
     };
     return tokens[0..n];
 }
+/// Whether the token at `i` is the dot of a member access: a `.` of its own,
+/// not the end of a `..` or `...` (a range, a spread, Python's ellipsis),
+/// which leaves what follows it an expression.
+pub fn memberDot(tokens: []const Token, i: usize) bool {
+    if (!tokens[i].is(".")) return false;
+    return i == 0 or !tokens[i - 1].is(".") or tokens[i - 1].end != tokens[i].offset;
+}
 /// What decoding a literal fails with: an escape its language does not define, or memory.
 pub const DecodeError = error{ InvalidEscape, OutOfMemory };
 /// Decode the ordinary escapes shared by JS, Go and manifest literals.

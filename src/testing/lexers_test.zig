@@ -83,6 +83,24 @@ test "JS and TS imports reexports require dynamic import and comments" {
         \\const c = require('./es\x63');
     , &.{ "./side", "./types", "./x", "./all", "./cjs", "./dyn", "./esc" });
 }
+test "imports after a spread, a ternary, a range or an ellipsis are no members" {
+    try check(.javascript,
+        \\module.exports = prod ? require('./prod') : require('./dev');
+        \\const lazy = prod ? import('./a') : import('./b');
+        \\const all = { ...require('./base'), x: y ?? require('./x') };
+        \\o.require('./bad'); o?.require('./bad'); o . require('./bad');
+    , &.{ "./prod", "./dev", "./a", "./b", "./base", "./x" });
+    try check(.python,
+        \\def stub(): ...
+        \\importlib.import_module("a")
+        \\(other.
+        \\    __import__("bad"))
+    , &.{"a"});
+    try check(.rust,
+        \\let c = Config { id: 1, ..iced::Settings::default() };
+        \\for i in 0..limits::MAX { i.bad::<u8>(); }
+    , &.{ "iced", "limits" });
+}
 test "Python absolute relative aliased and parenthesized imports ignore docstrings" {
     try check(.python,
         \\# import bad

@@ -248,8 +248,9 @@ fn crateRoot(ts: []const l.Token, i: usize) bool {
     const t = ts[i];
     // `::` first: most words are not followed by one.
     if (i + 3 >= ts.len or ts[i + 1].offset != t.end or !ts[i + 1].is(":") or !ts[i + 2].is(":") or ts[i + 2].offset != ts[i + 1].end) return false;
-    // Inside a path, after a method's `.`, or in a macro's `$crate`.
-    if (i > 0 and ts[i - 1].kind == .punctuation and std.mem.findScalar(u8, ":.$", ts[i - 1].text[0]) != null) return false;
+    // Inside a path, after a method's `.`, or in a macro's `$crate`; the
+    // `..` of a range or a struct update starts an expression.
+    if (i > 0 and (l.memberDot(ts, i - 1) or ts[i - 1].is(":") or ts[i - 1].is("$"))) return false;
     if (ts[i + 3].is("<")) return false;
     return t.kind == .word and crateName(t.text);
 }

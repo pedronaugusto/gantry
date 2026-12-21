@@ -29,6 +29,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed
 
 - A Go import that is no path inside its module (`m//pkg`, `m/../x`, a backslash) is an unresolved reference. It failed the whole scan with `error.InvalidPath`, or resolved to a package outside the module.
+- A `require` or `import()` after a ternary's `?`, a `??` or a spread's `...` is recovered, as is a Python loader call after `...` and a Rust crate path after `..`. Each was taken for a member of what stands before it and left out, with no unsupported record.
 
 ## [0.5.0] - 2026-12-18
 

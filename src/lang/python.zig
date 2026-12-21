@@ -24,12 +24,12 @@ pub fn recoverTokens(arena: std.mem.Allocator, source: []const u8, ts: []const l
     // Most files never spell it: their blocks are not looked for.
     const checking = if (std.mem.find(u8, source, "TYPE_CHECKING") != null) try typeChecking(arena, source, ts) else &.{};
     // Loader calls are read across line breaks, as if the stream had none.
-    var previous: ?l.Token = null;
+    var previous: ?usize = null;
     for (ts, 0..) |token, i| {
         if (token.kind == .newline) continue;
-        defer previous = token;
+        defer previous = i;
         // Recognize exact loader spellings, without resolving bindings or aliases.
-        if (previous != null and previous.?.is(".")) continue;
+        if (previous) |before| if (l.memberDot(ts, before)) continue;
         const importlib = token.is("importlib");
         if (!importlib and !token.is("__import__")) continue;
         // Enough for `.import_module(".x", package="p")`.

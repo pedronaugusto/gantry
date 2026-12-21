@@ -14,7 +14,7 @@ pub fn recoverTokens(arena: std.mem.Allocator, _: []const u8, ts: []const l.Toke
     var out: std.ArrayList(Spec) = .empty;
     var unsupported: std.ArrayList(types.UnsupportedReference) = .empty;
     for (ts, 0..) |t, i| {
-        if (i > 0 and (ts[i - 1].is(".") or ts[i - 1].is("?"))) continue;
+        if (i > 0 and l.memberDot(ts, i - 1)) continue;
         if (t.is("require") or t.is("import")) {
             if (i + 3 < ts.len and ts[i + 1].is("(") and ts[i + 2].kind == .string and (ts[i + 3].is(")") or ts[i + 3].is(","))) {
                 const kind: types.Kind = if (t.is("require")) (if (typeOnlyRequire(ts, i)) .type_only else .import) else callKind(ts, i);
