@@ -163,6 +163,25 @@ test "malformed dependency declarations fail rather than reporting an empty succ
     }) |case| try std.testing.expectError(error.InvalidManifest, g.manifests.parse(arena.allocator(), case.path, case.text));
     try std.testing.expectError(error.UnsupportedManifest, g.manifests.parse(arena.allocator(), "lockfile", ""));
 }
+test "a manifest gives its package's name as an import finds it, and a name that does not decode is invalid" {
+    var arena: std.heap.ArenaAllocator = .init(a);
+    defer arena.deinit();
+    for ([_]struct { path: []const u8, text: []const u8, name: ?[]const u8 }{
+        .{ .path = "Cargo.toml", .text = "[package]\nname = \"my\\u002dtool\"\n[[bin]]\nname = \"other\"", .name = "my-tool" },
+        .{ .path = "Cargo.toml", .text = "[package]\nname = 'engine-rs'\n[lib]\nname = 'engine'", .name = "engine" },
+        .{ .path = "pyproject.toml", .text = "[tool.poetry]\nname = 'poem'", .name = "poem" },
+        .{ .path = "package.json", .text = "{\"name\":\"ui\",\"exports\":\"./a.js\"}", .name = "ui" },
+        .{ .path = "package.json", .text = "{\"name\":\"ui\"}", .name = null },
+        .{ .path = "go.mod", .text = "module example.org/app", .name = "example.org/app" },
+        .{ .path = "build.zig.zon", .text = ".{ .name = .app }", .name = "app" },
+        .{ .path = "a/tool.nimble", .text = "", .name = "tool" },
+        .{ .path = "pom.xml", .text = "<project><artifactId>app</artifactId></project>", .name = null },
+    }) |case| try std.testing.expectEqualDeep(case.name, (try g.manifests.read(arena.allocator(), case.path, case.text)).name);
+    for ([_]struct { path: []const u8, text: []const u8 }{
+        .{ .path = "Cargo.toml", .text = "[package]\nname = \"a\\qb\"" },
+        .{ .path = "pyproject.toml", .text = "[project]\nname = \"a\\qb\"" },
+    }) |case| try std.testing.expectError(error.InvalidEscape, g.manifests.read(arena.allocator(), case.path, case.text));
+}
 test "manifest dependencies are separate from internal graph and scan order deterministic" {
     const fixture: f.Fixture = .{ .items = &.{
         .{ .path = "package.json", .text = "{\"dependencies\":{\"z\":\"1\",\"a\":\"2\"}}" },
