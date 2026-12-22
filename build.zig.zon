@@ -1,6 +1,6 @@
 .{
     .name = .gantry,
-    .version = "0.5.2",
+    .version = "0.5.3",
     .minimum_zig_version = "0.17.1",
     .fingerprint = 0xbcb052ec916b23d6,
     .paths = .{ "build.zig", "build.zig.zon", "src", "README.md", "CHANGELOG.md", "LICENSE" },

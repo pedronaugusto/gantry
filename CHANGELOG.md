@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-12-23
+
 ### Added
 
 - gantry reads Zig itself: `gantry.scan` and `gantry.imports` (`.{ .language = .zig }`) read `.zig` files with nothing listed in `Options.frontends`, where both were `error.FrontendMissing`, which neither returns any more. Migration: drop `gantry.zig`'s `frontend` from `Options.frontends`; a scan that lists it reads the same.
