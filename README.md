@@ -11,14 +11,9 @@ git+https://github.com/pedronaugusto/gantry`, then obtain the `gantry` module th
 `b.dependency` and add it to your executable's imports. Forward your target and optimize
 settings.
 
-Zig is read by a module of its own, `gantry.zig`, built on [glint](https://github.com/pedronaugusto/glint)'s
-token tier, always declared: a project that never imports it compiles none of it (glint is a
-lazy dependency, which Zig fetches when gantry's build declares the module). To scan Zig
-files, import `gantry.zig` and list its `frontend` in `Options.frontends`, as the usage
-example does. gantry takes no build option that changes what a consumer compiles. A scan that reaches a `.zig` path without
-it fails with `error.FrontendMissing` before it reads anything, and `gantry.imports`
-reads one buffer as its `Syntax` says: `.{ .language = l }` by the byte lexers, or
-`.{ .frontend = f }` by that frontend.
+gantry reads every language itself, and takes no build option that changes what a consumer
+compiles. `gantry.imports` reads one buffer as its `Syntax` says: `.{ .language = l }`, or
+`.{ .frontend = f }` by a reader of your own.
 
 ## Stability
 
@@ -35,10 +30,9 @@ reads from an open directory.
 <!-- BEGIN GENERATED zig build docs -- usage -->
 ```zig
 const gantry = @import("gantry");
-const zig = @import("gantry.zig");
 
 const paths = &.{ "src/main.zig", "src/store.zig", "src/model.zig" };
-var graph = try gantry.scan(gpa, io, paths, Files{}, Files.read, .{ .frontends = &.{zig.frontend} });
+var graph = try gantry.scan(gpa, io, paths, Files{}, Files.read, .{});
 defer graph.deinit();
 
 for (graph.edges()) |edge| {
@@ -69,11 +63,10 @@ A failed scan says where it failed through `Options.diagnostics`:
 <!-- BEGIN GENERATED zig build docs -- diagnostic -->
 ```zig
 const gantry = @import("gantry");
-const zig = @import("gantry.zig");
 
 var diagnostic = gantry.Diagnostics.init(gpa);
 defer diagnostic.deinit();
-return gantry.scan(gpa, io, paths, Files{}, Files.read, .{ .frontends = &.{zig.frontend}, .diagnostics = &diagnostic }) catch |cause| {
+return gantry.scan(gpa, io, paths, Files{}, Files.read, .{ .diagnostics = &diagnostic }) catch |cause| {
     if (diagnostic.failure) |failure| {
         std.log.info("{s}: {s}: {s}", .{
             failure.path orelse "<scan>",
@@ -132,9 +125,9 @@ fails. A leading UTF-8 byte order mark is no part of a file.
 ### Recovery
 
 Import recovery uses byte lexers for C/C++, JavaScript/TypeScript, Python, Go, Rust, Nim
-and Java, and glint's token tier, through the `gantry.zig` frontend, for Zig. A frontend
-(`gantry.frontend`) yields a file's references, test contexts and liveness; resolution
-stays in the core and within selected files. Zig named modules and C include roots are
+and Java, and std's own tokenizer for Zig. A frontend (`gantry.frontend`) listed in
+`Options.frontends` reads its language in gantry's place: it yields a file's references, test
+contexts and liveness; resolution stays in the core and within selected files. Zig named modules and C include roots are
 caller inputs; JS/TS aliases come from selected local configs; Python initializer and
 literal star-reexport handling are selectable; Go uses selected module/workspace routing
 and optional target constraints. Rust resolves file modules and crate-relative use paths

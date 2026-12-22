@@ -15,11 +15,6 @@
             .hash = "sweep-0.4.4-6ErwaWOXCACsiGlB-mRUz0QkHPdEsWLW4tv7fxKcChev",
         },
 
-        .glint = .{
-            .url = "git+https://github.com/pedronaugusto/glint?ref=v0.9.3#7662f41f7d255536ea636a6677770246717738af",
-            .hash = "glint-0.9.3-3jcpoZXPGgD2WsZsvKQDw5kggXEvTyXebcLudOY9CbCV",
-            .lazy = true,
-        },
         .xenoglyph = .{
             .url = "git+https://github.com/pedronaugusto/xenoglyph?ref=v0.6.3#499a3ff84764b9f3db0c8dabc151cab5136a0d79",
             .hash = "xenoglyph-0.6.3-YKXZldERVABrnElqKXm5llsRz36YTy6jVlCqX4Bs_ezF",

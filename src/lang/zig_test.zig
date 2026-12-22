@@ -302,48 +302,123 @@ test "Zig streamed structural spills retain every builtin alias and test mark" {
     try expectKinds(source.written(), &short_expected);
 }
 
-test "Zig files without their frontend fail the scan before anything is read" {
-    const Reader = struct {
-        const Self = @This();
-        reads: usize = 0,
-        fn read(self: *Self, _: std.mem.Allocator, _: std.Io, _: []const u8) !?[]const u8 {
-            self.reads += 1;
-            return "const x = @import(\"x.zig\");";
+test "a scan and a single-file read take Zig as any language, a frontend listed or not" {
+    const files: support.Fixture = .{ .items = &.{
+        .{ .path = "src/a.zig", .text = "const b = @import(\"b.zig\"); pub fn f() void { b.g(); }" },
+        .{ .path = "src/b.zig", .text = "pub fn g() void {}" },
+    } };
+    const rules: []const g.rules.TokenRule = &.{.{ .name = "any", .tokens = &.{"*"} }};
+    var plain = try files.scan(a, .{ .tokens = rules });
+    defer plain.deinit();
+    try std.testing.expectEqual(1, plain.edges().len);
+    try std.testing.expectEqualStrings("src/b.zig", plain.edges()[0].to);
+    // `gantry.zig`'s two names are gantry's own, and a scan that lists its frontend reads the same.
+    const module = support.zig_module;
+    try std.testing.expect(module.build == g.zig_build);
+    var listed = try files.scan(a, .{ .tokens = rules, .frontends = &.{module.frontend} });
+    defer listed.deinit();
+    try std.testing.expectEqualDeep(plain.edges(), listed.edges());
+    try std.testing.expectEqualDeep(plain.tokens(), listed.tokens());
+    for ([_]g.Syntax{ .{ .language = .zig }, .{ .frontend = module.frontend } }) |syntax| {
+        var read = try g.imports(a, "const y = @import(\"y.zig\");", syntax);
+        defer read.deinit();
+        try std.testing.expectEqual(1, read.items().len);
+        try std.testing.expectEqualStrings("y.zig", read.items()[0].name);
+    }
+}
+
+test "a listed frontend reads its language in gantry's place" {
+    const Fixed = struct {
+        fn recover(arena: std.mem.Allocator, _: []const u8, _: ?*g.frontend.Observer) g.frontend.RecoverError!g.frontend.Recovery {
+            return .{ .specs = try arena.dupe(g.Spec, &.{.{ .name = "./fixed.js", .offset = 0 }}) };
         }
     };
-    var reader: Reader = .{};
-    var diagnostic = g.Diagnostics.init(a);
-    defer diagnostic.deinit();
-    const paths = &.{ "a.py", "src/a.zig" };
-    try std.testing.expectError(error.FrontendMissing, g.scan(a, std.testing.io, paths, &reader, Reader.read, .{ .diagnostics = &diagnostic }));
-    try std.testing.expectEqual(0, reader.reads);
-    try std.testing.expectEqualStrings("src/a.zig", diagnostic.failure.?.path.?);
-    try std.testing.expectEqual(error.FrontendMissing, diagnostic.failure.?.cause);
-    // Token rules read Zig too, whatever edges are wanted.
-    try std.testing.expectError(error.FrontendMissing, g.scan(a, std.testing.io, paths, &reader, Reader.read, .{ .kinds = &.{.link}, .tokens = &.{.{ .name = "any", .tokens = &.{"*"} }} }));
-    // A scan that reads no code needs no frontend for the Zig files it lists.
-    var links = try g.scan(a, std.testing.io, paths, &reader, Reader.read, .{ .kinds = &.{.link} });
-    defer links.deinit();
-    try std.testing.expectEqual(0, links.invalid().len);
-    var listed = try support.scan(a, std.testing.io, paths, &reader, Reader.read, .{});
-    defer listed.deinit();
-}
-
-test "imports reads a byte-lexer language under .language and a frontend's under .frontend" {
-    var lexed = try g.imports(a, "import x from \"./x.js\";", .{ .language = .javascript });
-    defer lexed.deinit();
-    try std.testing.expectEqual(1, lexed.items().len);
-    try std.testing.expectEqualStrings("./x.js", lexed.items()[0].name);
-    var read = try g.imports(a, "const y = @import(\"y.zig\");", .{ .frontend = support.zig.frontend });
+    var read = try g.imports(a, "import x from \"./x.js\";", .{ .frontend = .{ .language = .javascript, .recover = Fixed.recover } });
     defer read.deinit();
     try std.testing.expectEqual(1, read.items().len);
-    try std.testing.expectEqualStrings("y.zig", read.items()[0].name);
+    try std.testing.expectEqualStrings("./fixed.js", read.items()[0].name);
 }
 
-test "Zig single-file recovery needs its frontend and reports it" {
-    try std.testing.expectError(error.FrontendMissing, g.imports(a, "const x = @import(\"x.zig\");", .{ .language = .zig }));
-    var imports = try g.imports(a, "const x = @import(\"x.zig\");", .{ .frontend = support.zig.frontend });
+/// The imports of `source`, checked in number, and whether each is dead.
+fn expectAllDead(source: []const u8, dead: bool) !void {
+    var imports = try support.imports(a, .zig, source);
     defer imports.deinit();
-    try std.testing.expectEqual(1, imports.items().len);
-    try std.testing.expectEqualStrings("x.zig", imports.items()[0].name);
+    try std.testing.expect(imports.items().len > 0);
+    for (imports.items()) |spec| try std.testing.expectEqual(dead, spec.dead);
+}
+
+test "Zig computed imports are unsupported and escaped names decode" {
+    var imports = try support.imports(a, .zig, "pub const dep = @import(\"d\\x65p\").@\"read\"; pub const unknown = @import(name);");
+    defer imports.deinit();
+    try std.testing.expectEqual(2, imports.items().len);
+    try std.testing.expectEqualStrings("dep", imports.items()[0].name);
+    try std.testing.expectEqualStrings("read", imports.items()[1].member.?);
+    try std.testing.expectEqual(1, imports.unsupported().len);
+}
+
+test "Zig reflection and a decl literal keep lazy imports live; a member after a dereference does not" {
+    try expectAllDead("const Self = @This(); fn selected() void { _ = @import(\"selected.zig\"); } fn reflected() void { _ = @import(\"reflected.zig\"); } pub fn run() void { _ = .selected; _ = @hasDecl(Self, \"reflected\"); }", false);
+    try expectAllDead("fn hidden() void { _ = @import(\"hidden\"); } pub fn f(v: anytype) void { _ = v.*.hidden; }", true);
+}
+
+test "Zig names in a length or a bound before its sentinel, and a literal after a condition, keep their imports live" {
+    for ([_][]const u8{
+        "const extra = @import(\"sizes.zig\").extra; pub fn f() void { var buf: [16 + extra:0]u8 = undefined; _ = &buf; }",
+        "const extra = @import(\"sizes.zig\").extra; pub fn f() void { var buf: [@as(usize, 1) + extra:0]u8 = undefined; _ = &buf; }",
+        "const extra = @import(\"sizes.zig\").extra; pub fn f(x: [:0]u8) void { _ = x[0..extra :0]; _ = x[0 .. x[0] + extra :0]; }",
+        "const small: @This() = @import(\"small.zig\").value; pub fn pick(c: bool) @This() { return if (c) .small else .{}; }",
+    }) |text| try expectAllDead(text, false);
+    for ([_][]const u8{
+        "const extra = @import(\"sizes.zig\").extra; pub fn f(a: [2]u8, extra: u8) void { _ = a; }",
+        "const extra = @import(\"sizes.zig\").extra; pub fn f() void { extra: while (true) break :extra; }",
+        "const extra = @import(\"sizes.zig\").extra; pub fn f() void { var buf: [@sizeOf(struct { extra: u8 })]u8 = undefined; _ = &buf; }",
+        "const extra = @import(\"sizes.zig\").extra; pub fn f() void { _ = g(1).extra; }",
+    }) |text| try expectAllDead(text, true);
+}
+
+test "a Zig file's observer sees whole operators and exact spans, and changes no fact" {
+    const zig = @import("zig.zig");
+    const Observer = g.frontend.Observer;
+    const Capture = struct {
+        const Self = @This();
+        operators: usize = 0,
+        ranges: usize = 0,
+        punctuation: usize = 0,
+        boundaries: usize = 0,
+        escaped: bool = false,
+        bytes: []const u8,
+        observer: Observer,
+        fn boundary(observer: *Observer) void {
+            const self: *Self = @fieldParentPtr("observer", observer);
+            self.boundaries += 1;
+        }
+        fn see(observer: *Observer, stream: []const g.frontend.Lexeme) error{OutOfMemory}!void {
+            const self: *Self = @fieldParentPtr("observer", observer);
+            std.debug.assert(stream.len == 1 or stream.len == 2);
+            if (stream.len == 2) std.debug.assert(stream[0].end <= stream[1].offset);
+            const unit = stream[stream.len - 1];
+            std.debug.assert(unit.offset < unit.end);
+            std.debug.assert(unit.end <= self.bytes.len);
+            if (unit.kind == .punctuation) self.punctuation += 1;
+            if (unit.is("==")) self.operators += 1;
+            if (unit.is("..")) self.ranges += 1;
+            if (std.mem.eql(u8, unit.text, "escaped name"))
+                self.escaped = std.mem.eql(u8, "@\"escaped\\x20name\"", self.bytes[unit.offset..unit.end]);
+        }
+    };
+    const bytes = "const @\"escaped\\x20name\" = @import(\"dep\"); pub fn f() void { _ = 0..4; _ = 'x'; _ = a == b; }";
+    var arena: std.heap.ArenaAllocator = .init(a);
+    defer arena.deinit();
+    var capture: Capture = .{ .bytes = bytes, .observer = .{ .punctuation = true, .boundary = Capture.boundary, .token = Capture.see } };
+    const observed = try zig.read(arena.allocator(), bytes, &capture.observer);
+    try std.testing.expectEqual(1, capture.operators);
+    try std.testing.expectEqual(1, capture.ranges);
+    try std.testing.expectEqual(1, capture.boundaries);
+    try std.testing.expect(capture.escaped);
+    var plain: Capture = .{ .bytes = bytes, .observer = .{ .token = Capture.see } };
+    const quiet = try zig.read(arena.allocator(), bytes, &plain.observer);
+    try std.testing.expectEqual(0, plain.punctuation);
+    const alone = try zig.read(arena.allocator(), bytes, null);
+    try std.testing.expectEqualDeep(alone, observed);
+    try std.testing.expectEqualDeep(alone, quiet);
 }

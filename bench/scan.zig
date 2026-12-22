@@ -8,7 +8,6 @@ const aegis = @import("aegis");
 /// The most one input file of a benchmark holds; the fixtures are far below it.
 const input_limit = 64 << 20;
 const gantry = @import("gantry");
-const zig = @import("gantry.zig");
 const fixtures = @import("fixtures.zig");
 
 /// One round and no clock.
@@ -50,7 +49,7 @@ fn run(gpa: std.mem.Allocator, io: std.Io, arena: std.mem.Allocator, w: *std.Io.
     // the scan measurement; file opens and reads are inside it.
     for (0..rounds) |round| {
         const start = benchmarkNow(io);
-        var graph = try gantry.scan(gpa, io, paths.items(), gantry.DirReader{ .dir = .of(dir) }, gantry.DirReader.read, .{ .python_roots = &.{"py"}, .frontends = &.{zig.frontend} });
+        var graph = try gantry.scan(gpa, io, paths.items(), gantry.DirReader{ .dir = .of(dir) }, gantry.DirReader.read, .{ .python_roots = &.{"py"} });
         defer graph.deinit();
         const scanned = benchmarkNow(io);
         var analysis = try graph.analyze(gpa);
@@ -73,7 +72,7 @@ fn run(gpa: std.mem.Allocator, io: std.Io, arena: std.mem.Allocator, w: *std.Io.
     for (paths.items()) |p| try store.put(ma, p, try aegis.own.readFile(io, dir, p, ma, .fromRaw(input_limit)));
     for (0..rounds) |round| {
         const start = benchmarkNow(io);
-        var graph = try gantry.scan(gpa, io, paths.items(), &store, readMemory, .{ .python_roots = &.{"py"}, .frontends = &.{zig.frontend} });
+        var graph = try gantry.scan(gpa, io, paths.items(), &store, readMemory, .{ .python_roots = &.{"py"} });
         defer graph.deinit();
         const end = benchmarkNow(io);
         try w.print("memory round {d}: scan {d:.3} ms; edges {d}\n", .{ round, ms(start, end), graph.edges().len });
@@ -83,7 +82,7 @@ fn run(gpa: std.mem.Allocator, io: std.Io, arena: std.mem.Allocator, w: *std.Io.
 /// Untimed, including every reference's classification and dead flag.
 fn evidence(gpa: std.mem.Allocator, io: std.Io, paths: []const []const u8, store: *const std.StringHashMapUnmanaged([]const u8), w: *std.Io.Writer) !void {
     var meter: @import("shakedown").alloc.Counting = .init(gpa);
-    var graph = try gantry.scan(meter.allocator(), io, paths, store, readMemory, .{ .python_roots = &.{"py"}, .frontends = &.{zig.frontend} });
+    var graph = try gantry.scan(meter.allocator(), io, paths, store, readMemory, .{ .python_roots = &.{"py"} });
     defer graph.deinit();
     const bytes = try std.json.Stringify.valueAlloc(gpa, .{
         .paths = graph.paths(),

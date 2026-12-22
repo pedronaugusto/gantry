@@ -6,6 +6,20 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- gantry reads Zig itself: `gantry.scan` and `gantry.imports` (`.{ .language = .zig }`) read `.zig` files with nothing listed in `Options.frontends`, where both were `error.FrontendMissing`, which neither returns any more. Migration: drop `gantry.zig`'s `frontend` from `Options.frontends`; a scan that lists it reads the same.
+- `gantry.zig_build`: a configured Zig build's module table, which `gantry.zig` has as `build`, and `gantry.zig_frontend`, which it has as `frontend`. `gantry.zig` stays for callers that import it, and goes in a later minor release.
+
+### Changed
+
+- gantry no longer depends on glint: Zig is read from std's tokenizer, in the core.
+- A frontend listed for any language reads its files in place of gantry's own reader; one listed for a language gantry read itself was passed over.
+
+### Fixed
+
+- A Zig import is live where a name bound to it stands anywhere in an array length or a slice bound before a sentinel (`[16 + n:0]u8`, `x[0 .. x[0] + n :0]`), or where an enum literal naming its declaration follows the head of an `if`, `while` or `for` (`if (c) .small else .{}`). It was marked `dead`.
+
 ## [0.5.2] - 2026-12-22
 
 ### Added

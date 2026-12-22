@@ -26,28 +26,22 @@
 - JSON/report escaping validates UTF-8 before emitting text. Report node
   positions refer to the graph's sorted paths; findings borrow live graph data.
 
-## Frontends
+## Readers
 
-A language gantry's byte lexers do not read is read by a frontend, a module
-that yields a file's `Recovery` (references with kind and liveness, and the
-constructs it cannot read) and, when token rules ask, the units of its tokens
-to an `Observer`. The vocabulary (`src/frontend.zig`, the namespace
-`gantry.frontend`) is below everything else and imports only std. A frontend
-module imports `gantry` for it, and the core imports no frontend, so they share
-its types with the dependency running one way. Resolution
-of a reference to files stays in the core, which knows the selected paths. A
-scan lists its frontends in `Options.frontends`; a path in a language that
-needs one without it is `FrontendMissing`, decided before any file is read, so
-an unread language is an error and never an empty file.
+Each language has one reader in `src/lang/`, which yields a file's `Recovery`
+(references with kind and liveness, and the constructs it cannot read) and, when
+token rules ask, the units of its tokens to an `Observer`. The vocabulary
+(`src/frontend.zig`, the namespace `gantry.frontend`) is below everything else
+and imports only std. Resolution of a reference to files stays in the core,
+which knows the selected paths. A frontend listed in `Options.frontends` reads
+its language in the core reader's place, through the same vocabulary.
 
-`gantry.zig` is the Zig frontend on glint's token tier (std's tokenizer, no
-parse tree). It is built only when `zig` is set on the dependency, so a project
-that never analyses Zig fetches no glint. A semantic tier (resolved calls, for
-an ownership policy that lexing cannot give) would be a second use of glint
-behind the same seam, asked for only by the policy that needs it. The observer
-of a token rule gets a Zig stream of words (a name, keyword or number), strings
-and punctuation, with an `@"name"` as one word and an operator whole; the
-bridge keeps the last two units only, which is all an observer reads.
+Zig is read from std's own tokenizer, with no parse tree: gantry needs the
+imports, which of them only tests reach, and the units of a token rule, and
+std's parser and lowering cost several times as much for the same answer. What
+a call resolves to is a linter's question. A token rule's observer gets words (a
+name, keyword or number), strings and punctuation, with an `@"name"` as one word
+and an operator whole, and the unit before each, which is all one reads.
 
 ## Semantic domains and public modules
 
@@ -61,14 +55,15 @@ progress. IDs and counts retain the original scalar layout. Named domain markers
 compiler diagnostics stable; compile-fail checks match semantic type errors
 without host paths or generated anonymous-struct numbers.
 
-`gantry` is one module. Its concerns (`rules`, `manifests`, `path`, `report` and
-`frontend`) are namespaces of it, beside the graph, analysis, scan and import
+`gantry` is one module. Its concerns (`rules`, `manifests`, `path`, `report`,
+`build` and `frontend`) are namespaces of it, beside the graph, analysis, scan and import
 declarations the root names directly: no concern has a dependency a user should
 not fetch, and Zig compiles only what a program uses, so separate modules would
 buy nothing but a second path to the same declaration. The source layers inside
-it are what `ci/layers.zig` enforces, with aegis and sweep below. The one other
-module is `gantry.zig`, which needs glint and imports the root; a module of its
-own is what keeps glint from being fetched by a user who never reads Zig.
+it are what `ci/layers.zig` enforces, with aegis and sweep below. `gantry.zig`, a
+second module, holds two names of the root's that a released preflight imports,
+since gantry's gate builds that preflight over this tree; it goes when preflight
+imports the root alone.
 
 ## Raw-site decisions
 

@@ -20,16 +20,14 @@
       "source": "examples/usage.zig",
       "region": "usage",
       "imports": [
-        "gantry",
-        "zig"
+        "gantry"
       ]
     },
     "zig build docs -- diagnostic": {
       "source": "examples/usage.zig",
       "region": "diagnostic",
       "imports": [
-        "gantry",
-        "zig"
+        "gantry"
       ]
     }
   },

@@ -47,15 +47,14 @@ const scratch_kept = 1 << 20;
 
 /// What `imports` fails with: `InvalidEscape` or `InvalidLiteral` for a
 /// string literal recovery cannot decode, `SourceTooLarge` for a file past
-/// what its frontend reads or whose lists name far more than it holds,
-/// `FrontendMissing` for a language that needs a frontend the syntax does
-/// not give, or memory.
+/// what its language's reader takes or whose lists name far more than it
+/// holds, or memory. `FrontendMissing` is not returned: gantry reads every
+/// language itself.
 pub const ImportsError = error{ InvalidEscape, InvalidLiteral, SourceTooLarge, FrontendMissing, OutOfMemory };
-/// How `imports` reads a source buffer: in a language gantry's byte lexers
-/// read, or by a frontend in its own language.
+/// How `imports` reads a source buffer: as gantry reads the language, or by
+/// a frontend in its own language.
 pub const Syntax = union(enum) {
-    /// The byte lexers' reading; a language a frontend reads (Zig) is
-    /// `FrontendMissing`.
+    /// gantry's own reading.
     language: Language,
     /// The frontend's reading, in `Frontend.language`.
     frontend: Frontend,
@@ -80,17 +79,17 @@ fn extract(arena: std.mem.Allocator, frontends: []const Frontend, language: Lang
     return switch (language) {
         inline else => |lang| {
             const seen = if (recorder) |r| r.observer(arena, index, file, lang, source) else null;
-            if (comptime languages.readsThroughFrontend(lang)) {
-                const frontend = frontend_module.find(frontends, lang) orelse return error.FrontendMissing;
-                const recovery = try frontend.recover(arena, source, seen);
-                // Each member reference repeats its module's name, which the graph copies.
-                var room: Room = .of(source);
-                for (recovery.specs) |spec| try room.take(spec.name.len + (if (spec.member) |member| member.len else 0));
-                return recovery;
-            } else {
-                const module = @field(languages, @tagName(lang));
+            const module = @field(languages, @tagName(lang));
+            const recovery = if (frontend_module.find(frontends, lang)) |frontend|
+                try frontend.recover(arena, source, seen)
+            else if (comptime lang == .zig)
+                try module.read(arena, source, seen)
+            else
                 return module.recoverTokens(arena, source, try module.lex(arena, source, seen));
-            }
+            // Each member reference repeats its module's name, which the graph copies.
+            var room: Room = .of(source);
+            for (recovery.specs) |spec| try room.take(spec.name.len + (if (spec.member) |member| member.len else 0));
+            return recovery;
         },
     };
 }
@@ -174,15 +173,6 @@ fn fill(gpa: std.mem.Allocator, w: std.mem.Allocator, g: *Graph, reader: anytype
     const Reader = @TypeOf(reader.*);
     const a = g.arena.allocator();
     const code_enabled = options.strict_imports or enabled(options, .import) or enabled(options, .type_only) or enabled(options, .dynamic) or enabled(options, .@"test");
-    // A frontend's language is read by it or not at all: a gap is no silent empty file.
-    if (code_enabled or options.tokens.len > 0) for (g.paths) |p| if (languageOf(p)) |language| switch (language) {
-        inline else => |lang| if (comptime languages.readsThroughFrontend(lang)) {
-            if (frontend_module.find(options.frontends, lang) == null) {
-                progress.at(.imports, p);
-                return error.FrontendMissing;
-            }
-        },
-    };
     const needs_cache = blk: {
         if (code_enabled) for (g.paths) |p| {
             const language = languageOf(p);

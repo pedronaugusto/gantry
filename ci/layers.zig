@@ -3,6 +3,8 @@ const gantry = @import("gantry");
 
 pub const layers: []const gantry.rules.Layer = &.{
     .{ .name = "primitives", .patterns = &.{
+        "src/build.zig",
+        "src/build/**",
         "src/builtins.zig",
         "src/frontend.zig",
         "src/jsonc.zig",
@@ -33,6 +35,7 @@ pub const layers: []const gantry.rules.Layer = &.{
         "src/lang/python.zig",
         "src/lang/rust.zig",
         "src/lang/zig.zig",
+        "src/lang/zig/**",
         "src/manifests.zig",
         "src/lang/nim/config.zig",
         "src/tokens.zig",
@@ -86,7 +89,6 @@ const package_references = [_]gantry.rules.ReferenceRule{
         "aegis",
         "sweep",
         "xenoglyph",
-        "glint",
         "shakedown",
     } },
     .{ .name = "source siblings", .suffix = ".zig", .relative = true, .except_targets = &.{"src/**"} },
@@ -145,8 +147,10 @@ pub const required = [_][]const u8{
     "src/scan.zig",
     "src/report.zig",
     "src/report/json.zig",
-    "src/frontends/build/configuration.zig",
-    "src/frontends/build.zig",
+    "src/build/configuration.zig",
+    "src/build.zig",
+    "src/lang/zig/liveness.zig",
+    "src/lang/zig/token.zig",
     "src/frontends/zig.zig",
     "src/gantry.zig",
     "src/tests.zig",

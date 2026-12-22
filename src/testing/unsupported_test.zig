@@ -176,7 +176,7 @@ fn strictOptions(diagnostics: ?*g.Diagnostics) g.Options {
 }
 
 fn refuse(fixture: f.Fixture, paths: []const []const u8, diagnostic: ?*g.Diagnostics) !void {
-    if (f.scan(a, std.testing.io, paths, fixture, f.Fixture.read, strictOptions(diagnostic))) |value| {
+    if (g.scan(a, std.testing.io, paths, fixture, f.Fixture.read, strictOptions(diagnostic))) |value| {
         var graph = value;
         defer graph.deinit();
         return error.TestExpectedUnsupportedImport;
@@ -275,7 +275,7 @@ test "unsupported strict diagnostics cover every detecting language and survive 
         try std.testing.expectEqual(@as(?g.ByteOffset, .fromRaw(case.offset)), diagnostic.failure.?.offset);
         try std.testing.expectEqual(g.Diagnostics.Phase.imports, diagnostic.failure.?.phase);
     }
-    var empty = try f.scan(a, std.testing.io, &.{}, f.Fixture{ .items = &.{} }, f.Fixture.read, strictOptions(&diagnostic));
+    var empty = try g.scan(a, std.testing.io, &.{}, f.Fixture{ .items = &.{} }, f.Fixture.read, strictOptions(&diagnostic));
     defer empty.deinit();
     try std.testing.expectEqual(null, diagnostic.failure);
 }
@@ -398,7 +398,7 @@ fn strictAllocations(alloc: std.mem.Allocator) !void {
     var diagnostic = g.Diagnostics.init(a);
     defer diagnostic.deinit();
     const fixture: f.Fixture = .{ .items = &.{.{ .path = "a.zig", .text = "@import(name);" }} };
-    if (f.scan(alloc, std.testing.io, &.{"a.zig"}, fixture, f.Fixture.read, strictOptions(&diagnostic))) |value| {
+    if (g.scan(alloc, std.testing.io, &.{"a.zig"}, fixture, f.Fixture.read, strictOptions(&diagnostic))) |value| {
         var graph = value;
         defer graph.deinit();
         return error.TestExpectedUnsupportedImport;

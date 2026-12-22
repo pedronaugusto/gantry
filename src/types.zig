@@ -17,6 +17,9 @@ pub const Spec = frontend.Spec;
 pub const ImportExpression = frontend.ImportExpression;
 pub const UnsupportedReference = frontend.UnsupportedReference;
 pub const Recovery = frontend.Recovery;
+pub const RecoverError = frontend.RecoverError;
+pub const Lexeme = frontend.Lexeme;
+pub const Observer = frontend.Observer;
 /// What resolving one reference to selected files fails with: two workspace
 /// replacements that disagree, or memory. A spelling that is no path resolves
 /// to nothing.

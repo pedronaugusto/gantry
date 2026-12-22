@@ -139,8 +139,8 @@ pub const Observer = struct {
 /// file's bytes and become records in `Graph.invalid`; memory is the scan's.
 pub const RecoverError = error{ InvalidEscape, InvalidLiteral, SourceTooLarge, OutOfMemory };
 
-/// A language read by a module of its own rather than by gantry's byte
-/// lexers. It yields the file's imports, test contexts and liveness;
+/// A language read by a module of its own in place of gantry's reader. It
+/// yields the file's imports, test contexts and liveness;
 /// resolving them to files stays with the core.
 pub const Frontend = struct {
     /// The language whose files this reads.

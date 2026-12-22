@@ -69,12 +69,16 @@ pub const kindsOf = scan_module.kindsOf;
 pub const Imports = scan_module.Imports;
 /// Lexical recovery from one anonymous source buffer, read as its `Syntax` says.
 pub const imports = scan_module.imports;
-/// How `imports` reads a buffer: a language the byte lexers read, or a frontend module.
+/// How `imports` reads a buffer: as gantry reads a language, or by a frontend module.
 pub const Syntax = scan_module.Syntax;
-/// What a language frontend yields to the core, and the seam a scan reaches it by. A frontend module (`gantry.zig`) imports this vocabulary from here.
+/// What a language's reader yields to the core, and the seam a scan reaches a reader outside it by.
 pub const frontend = @import("frontend.zig");
-/// A module that reads a language the byte lexers do not, as `Options.frontends` lists.
+/// A module that reads a language in place of gantry's own reader, as `Options.frontends` lists.
 pub const Frontend = frontend.Frontend;
+/// gantry's own reading of Zig as a `Frontend`, which `gantry.zig` gives. A scan needs neither.
+pub const zig_frontend: Frontend = .{ .language = .zig, .recover = @import("lang/zig.zig").read };
+/// A configured Zig build's module table, read from Zig's build protocol.
+pub const zig_build = @import("build.zig");
 /// What `imports` fails with.
 pub const ImportsError = scan_module.ImportsError;
 /// read(scratch, io, context, path) returns `E!?[]const u8`. Bytes need

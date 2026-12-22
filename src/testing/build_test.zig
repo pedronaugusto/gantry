@@ -1,6 +1,6 @@
 const std = @import("std");
 const shakedown = @import("shakedown");
-const build = @import("zig_frontend").build;
+const build = @import("../build.zig");
 const C = std.Build.Configuration;
 const Header = std.zig.Server.Message.Header;
 

@@ -100,10 +100,9 @@ pub const FileError = error{
 /// `path.normalize` refuses, a pattern in the options sweep refuses
 /// (`InvalidPattern`, `PatternTooLong`: a test path, a named module's
 /// `from` or a token), a construct recovery cannot read under
-/// `Options.strict_imports`, a selected path in a language whose frontend
-/// `Options.frontends` lacks (`FrontendMissing`), more edges between two
-/// files than a count holds, or memory. Nothing a file's bytes hold is
-/// among them.
+/// `Options.strict_imports`, more edges between two files than a count
+/// holds, or memory. Nothing a file's bytes hold is among them.
+/// `FrontendMissing` is not returned: gantry reads every language itself.
 pub const ScanError = error{ InvalidPath, InvalidPattern, PatternTooLong, UnsupportedImport, FrontendMissing, CountOverflow, OutOfMemory };
 
 /// The errors a scan's `read` function returns, from its signature.

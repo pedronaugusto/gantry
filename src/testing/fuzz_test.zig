@@ -70,7 +70,7 @@ const everything: []const g.rules.TokenRule = &.{
 
 /// A scan fails only for its reader; bytes it cannot read are records.
 fn scanOnce(paths: []const []const u8, one: One, options: g.Options) !g.Graph {
-    return f.scan(testing.allocator, std.testing.io, paths, one, One.read, options) catch |err| {
+    return g.scan(testing.allocator, std.testing.io, paths, one, One.read, options) catch |err| {
         std.debug.print("scan of {s} failed: {s}\n", .{ one.path, @errorName(err) });
         return err;
     };
@@ -210,7 +210,7 @@ fn checkLexer(comptime syntax: lexer.Syntax, language: ?g.Language, text: []cons
 fn Source(comptime language: g.Language, comptime path: []const u8) type {
     const Property = struct {
         fn one(text: []const u8) anyerror!void {
-            // Zig is read by glint, whose tokenizer is not this package's to fuzz.
+            // Zig's tokens are std's; what is read from them is checked below as every language's.
             if (comptime language != .zig) try checkLexer(@field(lexer.Syntax, @tagName(language)), language, text);
             if (f.imports(testing.allocator, language, text)) |recovered| {
                 var imports = recovered;
