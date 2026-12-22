@@ -126,7 +126,9 @@ fails. A leading UTF-8 byte order mark is no part of a file.
 
 Import recovery uses byte lexers for C/C++, JavaScript/TypeScript, Python, Go, Rust, Nim
 and Java, and std's own tokenizer for Zig. A frontend (`gantry.frontend`) listed in
-`Options.frontends` reads its language in gantry's place: it yields a file's references, test
+`Options.frontends` reads Zig, C, JavaScript or Nim in gantry's place, and Python where
+`python_star_reexports` is off; a scan reads Go, Java and Rust itself, as it needs their packages
+and modules before their imports. A frontend yields a file's references, test
 contexts and liveness; resolution stays in the core and within selected files. Zig named modules and C include roots are
 caller inputs; JS/TS aliases come from selected local configs; Python initializer and
 literal star-reexport handling are selectable; Go uses selected module/workspace routing

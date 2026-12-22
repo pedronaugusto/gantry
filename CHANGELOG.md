@@ -14,7 +14,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Changed
 
 - gantry no longer depends on glint: Zig is read from std's tokenizer, in the core.
-- A frontend listed for any language reads its files in place of gantry's own reader; one listed for a language gantry read itself was passed over.
+- A frontend listed for Zig, C, JavaScript or Nim reads its files in place of gantry's own reader, as one listed for Python does where `python_star_reexports` is off. A scan reads Go, Java and Rust, and Python with its star re-exports, by gantry's own reader whatever is listed; `gantry.imports` reads by any frontend it is given.
 
 ### Fixed
 
