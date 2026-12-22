@@ -142,7 +142,8 @@ test "a manifest's own package is never undeclared, by the name its ecosystem im
         .{ "q/**", &.{"app"} },
         .{ "y/**", &.{"numpy"} },
         .{ "o/**", &.{"numpy"} },
-        .{ "g/**", &.{ "example.org/application", "example.org/app/nested/x" } },
+        // One import group is one place: its names are in byte order.
+        .{ "g/**", &.{ "example.org/app/nested/x", "example.org/application" } },
         .{ "z/**", &.{"lookout"} },
         .{ "n/**", &.{"baz"} },
         .{ "j/**", &.{"org.me.lib"} },
