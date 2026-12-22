@@ -24,7 +24,6 @@ const diagnostics = @import("scan/diagnostic.zig");
 const manifests = @import("manifests.zig");
 const path = @import("path.zig");
 const languages = @import("lang.zig");
-const Room = @import("lang/room.zig").Room;
 const frontend_module = @import("frontend.zig");
 const api = @import("scan/options.zig");
 const languageOf = api.languageOf;
@@ -80,16 +79,12 @@ fn extract(arena: std.mem.Allocator, frontends: []const Frontend, language: Lang
         inline else => |lang| {
             const seen = if (recorder) |r| r.observer(arena, index, file, lang, source) else null;
             const module = @field(languages, @tagName(lang));
-            const recovery = if (frontend_module.find(frontends, lang)) |frontend|
-                try frontend.recover(arena, source, seen)
+            return if (frontend_module.find(frontends, lang)) |frontend|
+                tokens_module.held(source, try frontend.recover(arena, source, seen))
             else if (comptime lang == .zig)
-                try module.read(arena, source, seen)
+                tokens_module.held(source, try module.read(arena, source, seen))
             else
-                return module.recoverTokens(arena, source, try module.lex(arena, source, seen));
-            // Each member reference repeats its module's name, which the graph copies.
-            var room: Room = .of(source);
-            for (recovery.specs) |spec| try room.take(spec.name.len + (if (spec.member) |member| member.len else 0));
-            return recovery;
+                module.recoverTokens(arena, source, try module.lex(arena, source, seen));
         },
     };
 }
@@ -202,10 +197,23 @@ fn fill(gpa: std.mem.Allocator, w: std.mem.Allocator, g: *Graph, reader: anytype
         defer _ = scratch.reset(.{ .retain_with_limit = scratch_kept });
         const text = (try Reader.readFile(reader, s, p)) orelse continue;
         progress.at(.go_constraints, p);
-        const tokens = try recorder.lex(languages.go, s, file_index, p, .go, text);
-        var info = build_module.parseTokens(s, p, text, options.go_target, tokens) catch |err| {
+        const tokens = try recorder.lex(languages.go, options.frontends, s, file_index, p, .go, text);
+        const parsed: ?GoFile = build_module.parseTokens(s, p, text, options.go_target, tokens) catch |err| unread: {
             // Go leaves a file whose constraint it cannot read out of its package.
             try progress.tolerate(err);
+            break :unread null;
+        };
+        const imported = code_enabled and parsed != null and parsed.?.selected;
+        // A frontend gives the token rules the units of a file the build leaves out too.
+        if (imported or (recorder.wants(file_index) and frontend_module.find(options.frontends, .go) != null)) {
+            progress.at(.imports, p);
+            const recovery = recorder.recover(go_module, options.frontends, s, file_index, p, .go, text, tokens) catch |err| empty: {
+                try progress.tolerate(err);
+                break :empty t.Recovery{};
+            };
+            if (imported) cached[file_index] = try recovery.clone(w, a);
+        }
+        var info = parsed orelse {
             try inactive.put(w, p, {});
             continue;
         };
@@ -213,14 +221,6 @@ fn fill(gpa: std.mem.Allocator, w: std.mem.Allocator, g: *Graph, reader: anytype
         if (info.constraint) |constraint| info.constraint = try a.dupe(u8, constraint);
         try go_files.append(a, info);
         if (!info.selected) try inactive.put(w, p, {});
-        if (info.selected and code_enabled) {
-            progress.at(.imports, p);
-            const recovery = go_module.recoverTokens(s, text, tokens) catch |err| empty: {
-                try progress.tolerate(err);
-                break :empty t.Recovery{};
-            };
-            cached[file_index] = try recovery.clone(w, a);
-        }
     };
     progress.at(.go_constraints, null);
     g.go_files = try go_files.toOwnedSlice(a);
@@ -243,14 +243,14 @@ fn fill(gpa: std.mem.Allocator, w: std.mem.Allocator, g: *Graph, reader: anytype
     progress.at(.resolution, null);
     const index = try recover.names(w, g.paths);
     const base_ctx: resolver.Context = .{ .allocator = w, .files = &g.files, .longest = resolver.longest(g.paths), .packages = &packages, .go_modules = modules.items, .go_workspaces = workspaces.items, .named_modules = options.named_modules, .named_from = named_from, .include_roots = options.include_roots, .python_roots = options.python_roots, .python_initializers = options.python_initializers, .ts_configs = configs, .nim_configs = nim_configs };
-    var test_files = try code_kind_module.rustFiles(w, gpa, a, g.paths, base_ctx, reader, Reader.readFile, cached, progress, &recorder);
+    var test_files = try code_kind_module.rustFiles(w, gpa, a, g.paths, options.frontends, base_ctx, reader, Reader.readFile, cached, progress, &recorder);
     // The caller's test paths, matched once per file rather than per import.
     if (test_paths.len > 0) for (g.paths) |file| for (test_paths) |pattern| if (pattern.matches(file)) {
         try test_files.put(w, file, {});
         break;
     };
-    const java_packages = if (code_enabled) try packages_module.index(w, gpa, a, g.paths, reader, Reader.readFile, cached, progress, &recorder) else std.StringHashMapUnmanaged(std.ArrayList([]const u8)).empty;
-    const reexports = if (options.python_star_reexports) try exports_module.index(w, gpa, a, g.paths, base_ctx, reader, Reader.readFile, cached, progress, &recorder) else std.StringHashMapUnmanaged([]const []const u8).empty;
+    const java_packages = if (code_enabled) try packages_module.index(w, gpa, a, g.paths, options.frontends, reader, Reader.readFile, cached, progress, &recorder) else std.StringHashMapUnmanaged(std.ArrayList([]const u8)).empty;
+    const reexports = if (options.python_star_reexports) try exports_module.index(w, gpa, a, g.paths, options.frontends, base_ctx, reader, Reader.readFile, cached, progress, &recorder) else std.StringHashMapUnmanaged([]const []const u8).empty;
     // Edges wait as path positions outside graph storage: a quarter of an
     // `Edge`, and their outgrown buffers go back to the allocator.
     const position = try Graph.positions(w, g.paths);

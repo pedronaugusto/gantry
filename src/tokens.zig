@@ -4,6 +4,8 @@ const std = @import("std");
 const sweep = @import("sweep");
 const t = @import("types.zig");
 const l = @import("lexer.zig");
+const frontend_module = @import("frontend.zig");
+const Room = @import("lang/room.zig").Room;
 const TokenRule = check_module.TokenRule;
 
 /// Collects the identifiers and string values the rules name, at most once
@@ -57,9 +59,18 @@ pub const Recorder = struct {
     /// `module.lex` of a file's source, recording rule tokens as the lexer
     /// emits them when this file still wants them. `scratch` holds decoded
     /// strings until the file's scratch is released; matches are copied
-    /// into graph storage.
-    pub fn lex(r: *Recorder, comptime module: type, scratch: std.mem.Allocator, index: usize, path: []const u8, language: t.Language, source: []const u8) std.mem.Allocator.Error![]const l.Token {
-        return module.lex(scratch, source, r.observer(scratch, index, path, language, source));
+    /// into graph storage. Where `frontends` has the language, its units are
+    /// the ones recorded (`recover`), and these are for the caller alone.
+    pub fn lex(r: *Recorder, comptime module: type, frontends: []const frontend_module.Frontend, scratch: std.mem.Allocator, index: usize, path: []const u8, language: t.Language, source: []const u8) std.mem.Allocator.Error![]const l.Token {
+        const listed = frontend_module.find(frontends, language) != null;
+        return module.lex(scratch, source, if (listed) null else r.observer(scratch, index, path, language, source));
+    }
+    /// A file's recovery by the frontend listed for its language, recording
+    /// rule tokens as it reads them, or by `module` from the `tokens` that
+    /// `lex` gave.
+    pub fn recover(r: *Recorder, comptime module: type, frontends: []const frontend_module.Frontend, scratch: std.mem.Allocator, index: usize, path: []const u8, language: t.Language, source: []const u8, tokens: []const l.Token) frontend_module.RecoverError!t.Recovery {
+        const frontend = frontend_module.find(frontends, language) orelse return module.recoverTokens(scratch, source, tokens);
+        return held(source, try frontend.recover(scratch, source, r.observer(scratch, index, path, language, source)));
     }
     /// The observer that records file `index` while it is lexed, or null
     /// when it is recorded already or there are no rules. Valid until the
@@ -90,6 +101,14 @@ pub const Recorder = struct {
         return r.found.toOwnedSlice(r.strings);
     }
 };
+
+/// `recovery`, unless its references name far more than `source` holds: each
+/// member reference repeats its module's name, which the graph copies.
+pub fn held(source: []const u8, recovery: t.Recovery) error{SourceTooLarge}!t.Recovery {
+    var room: Room = .of(source);
+    for (recovery.specs) |spec| try room.take(spec.name.len + (if (spec.member) |member| member.len else 0));
+    return recovery;
+}
 
 /// One file's observer: each word or string is checked as it is lexed,
 /// with the stream so far for the token before it.

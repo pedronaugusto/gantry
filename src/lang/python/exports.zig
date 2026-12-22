@@ -5,6 +5,7 @@ const diagnostic_module = @import("../../scan/diagnostic.zig");
 const std = @import("std");
 const l = @import("../../lexer.zig");
 const python = @import("../python.zig");
+const Frontend = @import("../../frontend.zig").Frontend;
 const Spec = types_module.Spec;
 const Export = struct { name: []const u8, base: Spec, child: Spec };
 fn top(text: []const u8, offset: usize) bool {
@@ -92,7 +93,7 @@ fn targets(arena: std.mem.Allocator, source: []const u8, from: []const u8, ctx: 
     }
     return out.toOwnedSlice(arena);
 }
-pub fn index(arena: std.mem.Allocator, gpa: std.mem.Allocator, strings: std.mem.Allocator, paths: []const []const u8, ctx: anytype, context: anytype, comptime read: anytype, cached: []?types_module.Recovery, progress: *diagnostic_module.Progress, recorder: *tokens_module.Recorder) (diagnostic_module.ReadError(read) || error{OutOfMemory})!std.StringHashMapUnmanaged([]const []const u8) {
+pub fn index(arena: std.mem.Allocator, gpa: std.mem.Allocator, strings: std.mem.Allocator, paths: []const []const u8, frontends: []const Frontend, ctx: anytype, context: anytype, comptime read: anytype, cached: []?types_module.Recovery, progress: *diagnostic_module.Progress, recorder: *tokens_module.Recorder) (diagnostic_module.ReadError(read) || error{OutOfMemory})!std.StringHashMapUnmanaged([]const []const u8) {
     progress.at(.python_exports, null);
     var out: std.StringHashMapUnmanaged([]const []const u8) = .empty;
     var scratch: std.heap.ArenaAllocator = .init(gpa);
@@ -103,8 +104,8 @@ pub fn index(arena: std.mem.Allocator, gpa: std.mem.Allocator, strings: std.mem.
         defer _ = scratch.reset(.retain_capacity);
         const source = (try read(context, s, file)) orelse continue;
         progress.at(.python_exports, file);
-        const tokens = try recorder.lex(python, s, file_index, file, .python, source);
-        const recovery = python.recoverTokens(s, source, tokens) catch |err| {
+        const tokens = try recorder.lex(python, frontends, s, file_index, file, .python, source);
+        const recovery = recorder.recover(python, frontends, s, file_index, file, .python, source, tokens) catch |err| {
             try progress.tolerate(err);
             if (cached.len > 0) cached[file_index] = .{};
             continue;

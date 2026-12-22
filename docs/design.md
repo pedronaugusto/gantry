@@ -34,9 +34,10 @@ token rules ask, the units of its tokens to an `Observer`. The vocabulary
 (`src/frontend.zig`, the namespace `gantry.frontend`) is below everything else
 and imports only std. Resolution of a reference to files stays in the core,
 which knows the selected paths. A frontend listed in `Options.frontends` reads
-its language in the core reader's place, through the same vocabulary, but where
-the scan reads a language's files before their imports: Go, Java, Rust, and
-Python for its star re-exports.
+its language in the core reader's place, through the same vocabulary, in every
+pass. A pass that needs what the vocabulary has no word for (Go's constraints
+and package name, Rust's `#![cfg(test)]`, Python's `__all__`) takes that alone
+from the core's own tokens.
 
 Zig is read from std's own tokenizer, with no parse tree: gantry needs the
 imports, which of them only tests reach, and the units of a token rule, and

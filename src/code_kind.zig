@@ -4,6 +4,7 @@ const rust = @import("lang/rust.zig");
 const std = @import("std");
 const p = @import("path.zig");
 const t = @import("types.zig");
+const Frontend = @import("frontend.zig").Frontend;
 pub fn file(language: t.Language, name: []const u8) bool {
     const base = p.base(name);
     return switch (language) {
@@ -45,7 +46,7 @@ pub fn targetDecides(language: t.Language, form: t.Form) bool {
     };
 }
 /// File-module declarations propagate cfg(test) through their descendants.
-pub fn rustFiles(arena: std.mem.Allocator, gpa: std.mem.Allocator, strings: std.mem.Allocator, paths: []const []const u8, ctx: anytype, context: anytype, comptime read: anytype, cached: []?t.Recovery, progress: *diagnostic_module.Progress, recorder: *tokens_module.Recorder) (diagnostic_module.ReadError(read) || t.ResolveError)!std.StringHashMapUnmanaged(void) {
+pub fn rustFiles(arena: std.mem.Allocator, gpa: std.mem.Allocator, strings: std.mem.Allocator, paths: []const []const u8, frontends: []const Frontend, ctx: anytype, context: anytype, comptime read: anytype, cached: []?t.Recovery, progress: *diagnostic_module.Progress, recorder: *tokens_module.Recorder) (diagnostic_module.ReadError(read) || t.ResolveError)!std.StringHashMapUnmanaged(void) {
     progress.at(.rust_tests, null);
     var marked: std.StringHashMapUnmanaged(void) = .empty;
     var declarations: std.ArrayList(t.Edge) = .empty;
@@ -57,9 +58,9 @@ pub fn rustFiles(arena: std.mem.Allocator, gpa: std.mem.Allocator, strings: std.
         defer _ = scratch.reset(.retain_capacity);
         const text = (try read(context, s, from)) orelse continue;
         progress.at(.rust_tests, from);
-        const tokens = try recorder.lex(rust, s, index, from, .rust, text);
+        const tokens = try recorder.lex(rust, frontends, s, index, from, .rust, text);
         if (rust.testFileTokens(tokens)) try marked.put(arena, from, {});
-        const recovery = rust.recoverTokens(s, text, tokens) catch |err| {
+        const recovery = recorder.recover(rust, frontends, s, index, from, .rust, text, tokens) catch |err| {
             try progress.tolerate(err);
             if (cached.len > 0) cached[index] = .{};
             continue;

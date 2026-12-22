@@ -36,8 +36,8 @@ pub const Options = struct {
     /// source files in a supported language, for `graph.tokens()` and the
     /// same rules in `rules.Rules.tokens`. Only `kind` and `token` are read.
     tokens: []const check_module.TokenRule = &.{},
-    /// Modules that read Zig, C, JavaScript, Nim, or Python without
-    /// `python_star_reexports`, in place of gantry's own reader. None is needed.
+    /// Modules that read their language in place of gantry's own reader. None
+    /// is needed: gantry reads every `Language` itself.
     frontends: []const frontend_module.Frontend = &.{},
     /// Caller-owned output for a failed scan: the failed path, phase,
     /// optional byte offset and cause. `scan` clears it on entry.

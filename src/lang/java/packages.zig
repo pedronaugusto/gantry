@@ -5,6 +5,7 @@ const path_module = @import("../../path.zig");
 const std = @import("std");
 const java = @import("../java.zig");
 const t = @import("../../types.zig");
+const Frontend = @import("../../frontend.zig").Frontend;
 
 pub const Packages = std.StringHashMapUnmanaged(std.ArrayList([]const u8));
 
@@ -12,7 +13,7 @@ pub const Packages = std.StringHashMapUnmanaged(std.ArrayList([]const u8));
 /// file without a declaration is in the unnamed package, which no import
 /// can name, and `package-info.java` and `module-info.java` declare no type.
 /// Recoveries are kept in `cached` for the import pass.
-pub fn index(arena: std.mem.Allocator, gpa: std.mem.Allocator, strings: std.mem.Allocator, paths: []const []const u8, context: anytype, comptime read: anytype, cached: []?t.Recovery, progress: *diagnostic_module.Progress, recorder: *tokens_module.Recorder) (diagnostic_module.ReadError(read) || error{OutOfMemory})!Packages {
+pub fn index(arena: std.mem.Allocator, gpa: std.mem.Allocator, strings: std.mem.Allocator, paths: []const []const u8, frontends: []const Frontend, context: anytype, comptime read: anytype, cached: []?t.Recovery, progress: *diagnostic_module.Progress, recorder: *tokens_module.Recorder) (diagnostic_module.ReadError(read) || error{OutOfMemory})!Packages {
     progress.at(.java_packages, null);
     var out: Packages = .empty;
     var scratch: std.heap.ArenaAllocator = .init(gpa);
@@ -26,8 +27,8 @@ pub fn index(arena: std.mem.Allocator, gpa: std.mem.Allocator, strings: std.mem.
         defer _ = scratch.reset(.retain_capacity);
         const source = (try read(context, s, file)) orelse continue;
         progress.at(.java_packages, file);
-        const tokens = try recorder.lex(java, s, file_index, file, .java, source);
-        const recovery = java.recoverTokens(s, source, tokens) catch |err| {
+        const tokens = try recorder.lex(java, frontends, s, file_index, file, .java, source);
+        const recovery = recorder.recover(java, frontends, s, file_index, file, .java, source, tokens) catch |err| {
             try progress.tolerate(err);
             cached[file_index] = .{};
             continue;

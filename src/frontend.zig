@@ -139,9 +139,14 @@ pub const Observer = struct {
 /// file's bytes and become records in `Graph.invalid`; memory is the scan's.
 pub const RecoverError = error{ InvalidEscape, InvalidLiteral, SourceTooLarge, OutOfMemory };
 
-/// A language read by a module of its own in place of gantry's reader. It
-/// yields the file's imports, test contexts and liveness;
-/// resolving them to files stays with the core.
+/// A language read by a module of its own in place of gantry's reader, in
+/// every pass of a scan. It yields the file's imports, test contexts and
+/// liveness, a Java file's package, and the units token rules match;
+/// resolving imports to files stays with the core. What a frontend has no
+/// way to say, gantry reads from the file itself, and never a reference: a
+/// Go file's build constraints and package name, a Rust file's
+/// `#![cfg(test)]`, and the names a Python file's `__all__` lists, which
+/// re-export the `Spec`s at their `from` statement's offset.
 pub const Frontend = struct {
     /// The language whose files this reads.
     language: Language,
