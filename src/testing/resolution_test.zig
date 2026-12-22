@@ -159,31 +159,33 @@ test "Rust file modules directories super and use symbol suffixes" {
     try f.edge(&graph, "src/a/child.rs", "src/a/sibling.rs", .import, 1);
 }
 test "Rust modules of a package's tests, benches, examples, binaries and build script lie beside their file" {
-    var graph = try (f.Fixture{ .items = &.{
-        .{ .path = "tests/integration.rs", .text = "mod common; use crate::common::Thing;" },
-        .{ .path = "tests/common/mod.rs", .text = "mod deep; use crate::common::deep::Thing;" },
-        .{ .path = "tests/common/deep.rs" },
-        .{ .path = "benches/speed.rs", .text = "mod data;" },
-        .{ .path = "benches/data/mod.rs" },
-        .{ .path = "examples/demo.rs", .text = "mod shown;" },
-        .{ .path = "examples/shown.rs" },
-        .{ .path = "build.rs", .text = "mod generate; mod inline { mod nested; }" },
-        .{ .path = "generate.rs" },
-        .{ .path = "inline/nested.rs" },
-        .{ .path = "src/util.rs" },
-        .{ .path = "src/bin/tool.rs", .text = "mod util; use crate::util::Thing;" },
-        .{ .path = "src/bin/util.rs" },
-        .{ .path = "src/bin/multi/main.rs", .text = "mod args; use crate::args::Thing;" },
-        .{ .path = "src/bin/multi/args.rs" },
-        // Inside `src` these names are modules, unless a package lies there.
-        .{ .path = "src/tests/unit.rs", .text = "mod inner; use crate::util::Thing;" },
-        .{ .path = "src/tests/unit/inner.rs" },
-        .{ .path = "src/build.rs", .text = "mod step;" },
-        .{ .path = "src/build/step.rs" },
-        .{ .path = "src/crates/x/Cargo.toml" },
-        .{ .path = "src/crates/x/tests/it.rs", .text = "mod common;" },
-        .{ .path = "src/crates/x/tests/common.rs" },
-    } }).scan(a, .{ .manifests = false });
+    var graph = try (f.Fixture{
+        .items = &.{
+            .{ .path = "tests/integration.rs", .text = "mod common; use crate::common::Thing;" },
+            .{ .path = "tests/common/mod.rs", .text = "mod deep; use crate::common::deep::Thing;" },
+            .{ .path = "tests/common/deep.rs" },
+            .{ .path = "benches/speed.rs", .text = "mod data;" },
+            .{ .path = "benches/data/mod.rs" },
+            .{ .path = "examples/demo.rs", .text = "mod shown;" },
+            .{ .path = "examples/shown.rs" },
+            .{ .path = "build.rs", .text = "mod generate; mod inline { mod nested; }" },
+            .{ .path = "generate.rs" },
+            .{ .path = "inline/nested.rs" },
+            .{ .path = "src/util.rs" },
+            .{ .path = "src/bin/tool.rs", .text = "mod util; use crate::util::Thing;" },
+            .{ .path = "src/bin/util.rs" },
+            .{ .path = "src/bin/multi/main.rs", .text = "mod args; use crate::args::Thing;" },
+            .{ .path = "src/bin/multi/args.rs" },
+            // Inside `src` these names are modules, unless a package lies there.
+            .{ .path = "src/tests/unit.rs", .text = "mod inner; use crate::util::Thing;" },
+            .{ .path = "src/tests/unit/inner.rs" },
+            .{ .path = "src/build.rs", .text = "mod step;" },
+            .{ .path = "src/build/step.rs" },
+            .{ .path = "src/crates/x/Cargo.toml" },
+            .{ .path = "src/crates/x/tests/it.rs", .text = "mod common;" },
+            .{ .path = "src/crates/x/tests/common.rs" },
+        },
+    }).scan(a, .{ .manifests = false });
     defer graph.deinit();
     try f.edge(&graph, "tests/integration.rs", "tests/common/mod.rs", .import, 2);
     try f.edge(&graph, "tests/common/mod.rs", "tests/common/deep.rs", .import, 2);
