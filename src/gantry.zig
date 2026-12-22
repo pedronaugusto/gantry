@@ -75,8 +75,6 @@ pub const Syntax = scan_module.Syntax;
 pub const frontend = @import("frontend.zig");
 /// A module that reads a language in place of gantry's own reader, as `Options.frontends` lists.
 pub const Frontend = frontend.Frontend;
-/// gantry's own reading of Zig as a `Frontend`, which `gantry.zig` gives. A scan needs neither.
-pub const zig_frontend: Frontend = .{ .language = .zig, .recover = @import("lang/zig.zig").read };
 /// A configured Zig build's module table, read from Zig's build protocol.
 pub const zig_build = @import("build.zig");
 /// What `imports` fails with.

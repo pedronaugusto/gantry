@@ -72,15 +72,11 @@ pub const layers: []const gantry.rules.Layer = &.{
         "src/report/**",
     } },
     .{ .name = "public root", .patterns = &.{"src/gantry.zig"} },
-    .{ .name = "frontends", .patterns = &.{"src/frontends/**"} },
 };
 
 pub const entries: []const []const u8 = &.{};
 
-pub const modules: []const gantry.NamedModule = &.{
-    .{ .name = "gantry", .path = "src/gantry.zig", .from = "src/frontends/**" },
-    .{ .name = "zig_frontend", .path = "src/frontends/zig.zig", .from = "src/testing/**" },
-};
+pub const modules: []const gantry.NamedModule = &.{};
 
 const package_references = [_]gantry.rules.ReferenceRule{
     .{ .name = "named dependencies", .unresolved_only = true, .except_targets = &.{
@@ -151,7 +147,6 @@ pub const required = [_][]const u8{
     "src/build.zig",
     "src/lang/zig/liveness.zig",
     "src/lang/zig/token.zig",
-    "src/frontends/zig.zig",
     "src/gantry.zig",
     "src/tests.zig",
 };

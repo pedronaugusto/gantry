@@ -1,8 +1,6 @@
 const std = @import("std");
 const shakedown = @import("shakedown");
 const g = @import("../gantry.zig");
-/// `gantry.zig`, the module a released preflight imports.
-pub const zig_module = @import("zig_frontend");
 /// `g.imports` of a language, as gantry reads it.
 pub fn imports(gpa: std.mem.Allocator, language: g.Language, source: []const u8) g.ImportsError!g.Imports {
     return g.imports(gpa, source, .{ .language = language });

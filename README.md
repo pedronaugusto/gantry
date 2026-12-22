@@ -343,7 +343,7 @@ every byte outside the unreserved set and `/`.
 
 `gantry` is one build module. `gantry.rules`, `gantry.manifests`, `gantry.path`,
 `gantry.report` and `gantry.frontend` are namespaces of it, and graphs, analysis, scans
-and import recovery are named on the root. The only other module is `gantry.zig`.
+and import recovery are named on the root.
 Runtime dependencies are commit-pinned aegis and sweep; CI and test dependencies
 remain lazy.
 

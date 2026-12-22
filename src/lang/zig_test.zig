@@ -302,7 +302,7 @@ test "Zig streamed structural spills retain every builtin alias and test mark" {
     try expectKinds(source.written(), &short_expected);
 }
 
-test "a scan and a single-file read take Zig as any language, a frontend listed or not" {
+test "a scan and a single-file read take Zig as any language, gantry's own reader listed as a frontend or not" {
     const files: support.Fixture = .{ .items = &.{
         .{ .path = "src/a.zig", .text = "const b = @import(\"b.zig\"); pub fn f() void { b.g(); }" },
         .{ .path = "src/b.zig", .text = "pub fn g() void {}" },
@@ -312,14 +312,12 @@ test "a scan and a single-file read take Zig as any language, a frontend listed 
     defer plain.deinit();
     try std.testing.expectEqual(1, plain.edges().len);
     try std.testing.expectEqualStrings("src/b.zig", plain.edges()[0].to);
-    // `gantry.zig`'s two names are gantry's own, and a scan that lists its frontend reads the same.
-    const module = support.zig_module;
-    try std.testing.expect(module.build == g.zig_build);
-    var listed = try files.scan(a, .{ .tokens = rules, .frontends = &.{module.frontend} });
+    const own: g.Frontend = .{ .language = .zig, .recover = @import("zig.zig").read };
+    var listed = try files.scan(a, .{ .tokens = rules, .frontends = &.{own} });
     defer listed.deinit();
     try std.testing.expectEqualDeep(plain.edges(), listed.edges());
     try std.testing.expectEqualDeep(plain.tokens(), listed.tokens());
-    for ([_]g.Syntax{ .{ .language = .zig }, .{ .frontend = module.frontend } }) |syntax| {
+    for ([_]g.Syntax{ .{ .language = .zig }, .{ .frontend = own } }) |syntax| {
         var read = try g.imports(a, "const y = @import(\"y.zig\");", syntax);
         defer read.deinit();
         try std.testing.expectEqual(1, read.items().len);

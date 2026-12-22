@@ -47,9 +47,8 @@ const scratch_kept = 1 << 20;
 /// What `imports` fails with: `InvalidEscape` or `InvalidLiteral` for a
 /// string literal recovery cannot decode, `SourceTooLarge` for a file past
 /// what its language's reader takes or whose lists name far more than it
-/// holds, or memory. `FrontendMissing` is not returned: gantry reads every
-/// language itself.
-pub const ImportsError = error{ InvalidEscape, InvalidLiteral, SourceTooLarge, FrontendMissing, OutOfMemory };
+/// holds, or memory.
+pub const ImportsError = error{ InvalidEscape, InvalidLiteral, SourceTooLarge, OutOfMemory };
 /// How `imports` reads a source buffer: as gantry reads the language, or by
 /// a frontend in its own language.
 pub const Syntax = union(enum) {

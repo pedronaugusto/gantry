@@ -102,8 +102,7 @@ pub const FileError = error{
 /// `from` or a token), a construct recovery cannot read under
 /// `Options.strict_imports`, more edges between two files than a count
 /// holds, or memory. Nothing a file's bytes hold is among them.
-/// `FrontendMissing` is not returned: gantry reads every language itself.
-pub const ScanError = error{ InvalidPath, InvalidPattern, PatternTooLong, UnsupportedImport, FrontendMissing, CountOverflow, OutOfMemory };
+pub const ScanError = error{ InvalidPath, InvalidPattern, PatternTooLong, UnsupportedImport, CountOverflow, OutOfMemory };
 
 /// The errors a scan's `read` function returns, from its signature.
 pub fn ReadError(comptime read: anytype) type {

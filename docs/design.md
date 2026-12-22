@@ -59,14 +59,11 @@ compiler diagnostics stable; compile-fail checks match semantic type errors
 without host paths or generated anonymous-struct numbers.
 
 `gantry` is one module. Its concerns (`rules`, `manifests`, `path`, `report`,
-`build` and `frontend`) are namespaces of it, beside the graph, analysis, scan and import
+`zig_build` and `frontend`) are namespaces of it, beside the graph, analysis, scan and import
 declarations the root names directly: no concern has a dependency a user should
 not fetch, and Zig compiles only what a program uses, so separate modules would
 buy nothing but a second path to the same declaration. The source layers inside
-it are what `ci/layers.zig` enforces, with aegis and sweep below. `gantry.zig`, a
-second module, holds two names of the root's that a released preflight imports,
-since gantry's gate builds that preflight over this tree; it goes when preflight
-imports the root alone.
+it are what `ci/layers.zig` enforces, with aegis and sweep below.
 
 ## Raw-site decisions
 

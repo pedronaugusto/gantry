@@ -6,6 +6,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Breaking
+
+- The module `gantry.zig` is gone: its `build` is `gantry.zig_build`, and a scan needs no frontend for Zig.
+- `gantry.zig_frontend` is gone: drop it from `Options.frontends`, and write `.{ .language = .zig }` for `gantry.imports`.
+- `error.FrontendMissing` is gone from `ImportsError` and `ScanError`, which no scan or read returned: drop its switch prong.
+
 ### Fixed
 
 - A frontend listed in `Options.frontends` reads its language in gantry's place in every pass of a scan: one listed for Go, Java or Rust, or for Python with `python_star_reexports` on, was passed over, its token units with it.

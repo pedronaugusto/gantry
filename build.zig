@@ -1,8 +1,7 @@
 const std = @import("std");
 
-/// What a project that depends on gantry builds: the `gantry` module, its library,
-/// and `gantry.zig`, two names of it that released preflights import. A library takes no option that changes what a consumer
-/// compiles: two dependents asking for two argument sets would make two instances of
+/// What a project that depends on gantry builds: the `gantry` module and its library.
+/// A library takes no option that changes what a consumer compiles: two dependents asking for two argument sets would make two instances of
 /// gantry, and Zig refuses one file in two modules. The tests, example, checks and gate
 /// are `dev`'s.
 pub fn build(b: *std.Build) void {
@@ -15,8 +14,6 @@ pub fn build(b: *std.Build) void {
     const xenoglyph = b.dependency("xenoglyph", .{ .target = target, .optimize = optimize }).module("xenoglyph");
     const root = b.addModule("gantry", .{ .root_source_file = b.path("src/gantry.zig"), .target = target, .optimize = optimize, .imports = &.{ .{ .name = "sweep", .module = sweep }, .{ .name = "aegis", .module = aegis }, .{ .name = "xenoglyph", .module = xenoglyph } } });
     b.installArtifact(b.addLibrary(.{ .name = "gantry", .root_module = root }));
-    // Two names of the core's, for the preflight gantry's gate builds over this tree (src/frontends/zig.zig).
-    _ = b.addModule("gantry.zig", .{ .root_source_file = b.path("src/frontends/zig.zig"), .target = target, .optimize = optimize, .imports = &.{.{ .name = "gantry", .module = root }} });
 }
 
 /// gantry's development: its tests, example, checks and benchmarks under
@@ -28,13 +25,10 @@ pub fn dev(b: *std.Build, tools: type) void {
     const package = b.dependency("gantry", .{ .target = target, .optimize = optimize });
     const p = package.builder;
     const module = package.module("gantry");
-    const zig_module = package.module("gantry.zig");
     const library = package.artifact("gantry");
     const aegis_package = p.dependency("aegis", .{ .target = target, .optimize = optimize });
     const filters = if (test_filter) |filter| &.{filter} else &.{};
-    // The tests are the core module's own, so they reach its files. `gantry.zig` imports the core,
-    // so the core imports it back here, for the test of its names, and nowhere else.
-    module.addImport("zig_frontend", zig_module);
+    // The tests are the module's own, so they reach its files.
     // The schema the SARIF goldens are held to, which the tests embed.
     module.addAnonymousImport("sarif_schema", .{ .root_source_file = p.path("ci/sarif-schema-2.1.0.json") });
     const tests = b.addTest(.{ .name = "gantry-tests", .filters = filters, .root_module = module });
@@ -57,7 +51,7 @@ pub fn dev(b: *std.Build, tools: type) void {
     check.dependOn(&library.step);
     const example = b.addExecutable(.{
         .name = "usage",
-        .root_module = b.createModule(.{ .root_source_file = p.path("examples/usage.zig"), .target = target, .optimize = optimize, .imports = &.{ .{ .name = "gantry", .module = module }, .{ .name = "gantry.zig", .module = zig_module } } }),
+        .root_module = b.createModule(.{ .root_source_file = p.path("examples/usage.zig"), .target = target, .optimize = optimize, .imports = &.{.{ .name = "gantry", .module = module }} }),
     });
     const examples = b.step("examples", "Build and run the usage example");
     examples.dependOn(&b.addRunArtifact(example).step);
@@ -92,7 +86,7 @@ pub fn dev(b: *std.Build, tools: type) void {
     tools.preflight.addConsumerCheck(b, p, .{ .package = "gantry", .program = p.path("ci/consumer.zig"), .modules = &.{"gantry"} });
 }
 
-/// gantry, `gantry.zig`, aegis and shakedown in the mode a benchmark builds in:
+/// gantry and aegis in the mode a benchmark builds in:
 /// an imported module keeps its own mode, so a ReleaseFast benchmark over the
 /// Debug module would time the Debug module. `b` is the development build.
 fn benchImports(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize) []const std.Build.Module.Import {
@@ -101,10 +95,8 @@ fn benchImports(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.l
     const aegis = p.dependency("aegis", .{ .target = target, .optimize = optimize }).module("aegis");
     const xenoglyph = p.dependency("xenoglyph", .{ .target = target, .optimize = optimize }).module("xenoglyph");
     const root = b.createModule(.{ .root_source_file = p.path("src/gantry.zig"), .target = target, .optimize = optimize, .imports = &.{ .{ .name = "sweep", .module = sweep }, .{ .name = "aegis", .module = aegis }, .{ .name = "xenoglyph", .module = xenoglyph } } });
-    const zig = b.createModule(.{ .root_source_file = p.path("src/frontends/zig.zig"), .target = target, .optimize = optimize, .imports = &.{.{ .name = "gantry", .module = root }} });
     return b.allocator.dupe(std.Build.Module.Import, &.{
         .{ .name = "gantry", .module = root },
-        .{ .name = "gantry.zig", .module = zig },
         .{ .name = "aegis", .module = aegis },
     }) catch @panic("OOM");
 }
