@@ -85,7 +85,7 @@ fn extract(arena: std.mem.Allocator, frontends: []const Frontend, language: Lang
                 const recovery = try frontend.recover(arena, source, seen);
                 // Each member reference repeats its module's name, which the graph copies.
                 var room: Room = .of(source);
-                for (recovery.specs) |spec| try room.take(spec.name.len + (spec.member orelse "").len);
+                for (recovery.specs) |spec| try room.take(spec.name.len + (if (spec.member) |member| member.len else 0));
                 return recovery;
             } else {
                 const module = @field(languages, @tagName(lang));
