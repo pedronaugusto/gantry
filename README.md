@@ -208,12 +208,14 @@ project coordinates, and an `<optional>` dependency is optional unless its scope
 cannot read, such as a Gradle version catalog entry, an interpolated coordinate, a
 `requires` with a computed argument or a Maven dependency whose properties expand far past
 the file's length, declares nothing and appears in `graph.unsupported()`.
-A declaration's `scope()` is runtime, development, optional or build, read from its
+A declaration's `scope()` is runtime, development, optional, build or override, read from its
 manifest's own groups; a `go.mod` requirement marked `// indirect` is in group
-`indirect`. A `build.zig.zon` declares the packages of its `.dependencies` and of the two
-lists bay reads, `.dev_dependencies` and `.tools` (`manifests.zon_lists`): a declaration's
-`group` is its list, and those of the last two are development. Zig passes over those two,
-so one of another shape is unsupported and the rest of the manifest is read. A
+`indirect`. A `build.zig.zon` declares the packages of its `.dependencies` and of the
+lists bay reads, `.dev_dependencies`, `.tools` and `.overrides` (`manifests.zon_lists`): a
+declaration's `group` is its list. Those of the second and third are development; an
+override is no dependency but the root's word on which copy of a package is built, its
+scope `override`, and no dependency rule counts it. Zig passes over bay's lists, so one of
+another shape is unsupported and the rest of the manifest is read. A
 declaration's `origin` is registry, local, remote or workspace, taken from
 the key or form that named its `source` (a ZON `.path` is local however it is written),
 and `revision()` is a pin the remote source spells in its own text. The TOML and Go

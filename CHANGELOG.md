@@ -11,8 +11,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The module `gantry.zig` is gone: its `build` is `gantry.zig_build`, and a scan needs no frontend for Zig.
 - `gantry.zig_frontend` is gone: drop it from `Options.frontends`, and write `.{ .language = .zig }` for `gantry.imports`.
 - `error.FrontendMissing` is gone from `ImportsError` and `ScanError`, which no scan or read returned: drop its switch prong.
-- A `build.zig.zon` declares the packages of its `.dev_dependencies` and `.tools` too, the lists bay reads, after those of `.dependencies`: `manifests.parse`, `manifests.read` and a scan's `graph.dependencies()` give each with its list as `group` and `development` as `scope()`. A caller that wants what a consumer fetches keeps those whose `group` is `dependencies`.
-- `ImportExpression.zon_dependencies` is new, a `.dev_dependencies` or `.tools` that is no list of packages: a switch over every value needs its prong, and `strict_imports` refuses it.
+- A `build.zig.zon` declares the packages of its `.dev_dependencies`, `.tools` and `.overrides` too, the lists bay reads, after those of `.dependencies`: `manifests.parse` and `manifests.read` give each with its list as `group`, as `graph.dependencies()` does. The first two are `development` by `scope()`. A caller that wants what a consumer fetches keeps those whose `group` is `dependencies`.
+- `Dependency.Scope.override` is new, an entry of `.overrides`: the root's word on which copy of a package is built, and no dependency. A switch over every scope needs its prong, and a reader of what a package depends on passes it over, as a dependency rule does.
+- `ImportExpression.zon_dependencies` is new, a `.dev_dependencies`, `.tools` or `.overrides` that is no list of packages: a switch over every value needs its prong, and `strict_imports` refuses it.
 
 ### Added
 

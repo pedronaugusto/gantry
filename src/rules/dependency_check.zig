@@ -139,9 +139,9 @@ fn named(e: Ecosystem, dep: t.Dependency, package: []const u8) bool {
     };
 }
 /// Whether `dep` is the package an import names: `package`, or `alias`
-/// where the rule's `names` spells it otherwise.
+/// where the rule's `names` spells it otherwise. An override declares none.
 fn provides(e: Ecosystem, dep: t.Dependency, package: []const u8, alias: ?[]const u8) bool {
-    return if (alias) |name| named(e, dep, name) else declares(e, dep, package);
+    return (if (alias) |name| named(e, dep, name) else declares(e, dep, package)) and dep.scope() != .override;
 }
 /// Whether an import is of the package one of `manifests` is of, as a
 /// library's integration tests and a program beside it import the library.
@@ -302,6 +302,8 @@ pub fn check(arena: std.mem.Allocator, g: anytype, rule: engine.DependencyRule, 
     for (deps, used) |*dep, is_used| {
         if (is_used or !active.contains(dep.manifest)) continue;
         const scope = dep.scope();
+        // An override is no dependency, whatever scopes the rule asks for.
+        if (scope == .override) continue;
         for (rule.unused) |wanted| {
             if (wanted == scope) break;
         } else continue;

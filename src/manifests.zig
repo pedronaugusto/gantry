@@ -13,11 +13,13 @@ pub const names = [_][]const u8{ "build.zig.zon", "package.json", "Cargo.toml", 
 /// The manifest extensions `parse` reads, for manifests named after their package.
 pub const extensions = [_][]const u8{".nimble"};
 /// The fields of a `build.zig.zon` that list packages, each the `group` of the
-/// dependencies it declares: Zig's own, then the two bay reads and Zig passes
+/// declarations it gives: Zig's own, then the three bay reads and Zig passes
 /// over, so that a consumer fetches nothing they pin. `dev_dependencies` is
 /// what the package's tests and benchmarks compile against, `tools` what its
-/// development build runs.
-pub const zon_lists = [_][]const u8{ "dependencies", "dev_dependencies", "tools" };
+/// development build runs. `overrides` is no dependency of the package: it is
+/// the root's word on which copy of a package is built, wherever in the graph
+/// one is asked for, so its entries' `scope()` is `override`.
+pub const zon_lists = [_][]const u8{ "dependencies", "dev_dependencies", "tools", "overrides" };
 /// Whether `path`'s base name is one of `names` or ends in one of `extensions`.
 pub fn supported(path: []const u8) bool {
     const name = p.base(path);
@@ -50,7 +52,7 @@ pub const ParseError = ReadError;
 /// ZON validates the whole document, its braces nested at most 128 deep, and
 /// reads only the root struct's `zon_lists`, in that order.
 /// Invalid ZON or `dependencies` shapes return InvalidManifest, with no partial result.
-/// The other two lists are no fields of Zig's: one of another shape declares
+/// The other lists are no fields of Zig's: one of another shape declares
 /// nothing and is unsupported, and the rest of the manifest is read.
 pub fn parse(arena: std.mem.Allocator, path: []const u8, text: []const u8) ParseError![]const t.Dependency {
     return (try read(arena, path, text)).dependencies;

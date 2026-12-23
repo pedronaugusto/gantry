@@ -50,7 +50,8 @@ pub const Token = struct {
     line: usize,
     column: usize,
 };
-/// One declared dependency, as its manifest spells it.
+/// One declared dependency, as its manifest spells it, or an entry of a ZON
+/// `overrides`, which is none (`Scope.override`).
 pub const Dependency = struct {
     manifest: []const u8,
     name: []const u8,
@@ -78,7 +79,8 @@ pub const Dependency = struct {
         workspace,
     };
 
-    /// What the dependency is needed for, by its manifest's own groups.
+    /// What the dependency is needed for, by its manifest's own groups, or
+    /// that it is no dependency.
     pub const Scope = enum {
         /// To run: npm `dependencies` and `peerDependencies`, Cargo
         /// `dependencies`, PEP 621 `project.dependencies`, Poetry's main
@@ -102,6 +104,10 @@ pub const Dependency = struct {
         /// Gradle `compileOnly`, annotation processors and `buildscript`
         /// `classpath`.
         build,
+        /// Not a dependency: ZON `overrides`, the root's word on which copy
+        /// of a package is built, whichever package of the graph asks for it.
+        /// A reader of what a package depends on passes it over.
+        override,
     };
 
     /// The scope its group puts it in. A Cargo target table
@@ -113,7 +119,11 @@ pub const Dependency = struct {
             if (std.mem.eql(u8, dep.group, "optionalDependencies")) return .optional;
             return .runtime;
         }
-        if (std.mem.eql(u8, manifest, "build.zig.zon")) return if (std.mem.eql(u8, dep.group, "dependencies")) .runtime else .development;
+        if (std.mem.eql(u8, manifest, "build.zig.zon")) {
+            if (std.mem.eql(u8, dep.group, "dependencies")) return .runtime;
+            if (std.mem.eql(u8, dep.group, "overrides")) return .override;
+            return .development;
+        }
         if (std.mem.eql(u8, manifest, "pyproject.toml")) {
             if (std.mem.eql(u8, dep.group, "project.dependencies") or std.mem.eql(u8, dep.group, "tool.poetry.dependencies")) return .runtime;
             if (std.mem.startsWith(u8, dep.group, "project.optional-dependencies.")) return .optional;

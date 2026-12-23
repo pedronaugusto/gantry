@@ -318,7 +318,7 @@ test "fuzz: Java source" {
 test "fuzz: build.zig.zon" {
     try Manifest(&.{"build.zig.zon"}, null).examples(&.{
         ".{ .name = .x, .version = \"0.1.0\", .dependencies = .{ .a = .{ .url = \"git+https://h/a#v1\", .hash = \"a-1\" }, .@\"b-c\" = .{ .path = \"../b\", .lazy = true } }, .paths = .{\"\"} }",
-        ".{ .dev_dependencies = .{ .a = .{ .url = \"https://h/a\", .hash = \"a-1\" } }, .tools = .{ .b = 1 }, .dependencies = .{} }",
+        ".{ .dev_dependencies = .{ .a = .{ .url = \"https://h/a\", .hash = \"a-1\" } }, .tools = .{ .b = 1 }, .overrides = .{ .c = .{ .path = \"c\" } }, .dependencies = .{} }",
     });
     try shakedown.check(testing.allocator, {}, Manifest(&.{"build.zig.zon"}, null).body, .{});
 }

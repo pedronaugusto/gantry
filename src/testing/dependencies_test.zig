@@ -111,6 +111,18 @@ test "a package a Zig manifest develops with is declared, and unused only where 
     try expectFindings(&graph, .{ .name = "deps", .unused = &.{ .runtime, .development } }, &.{"other"}, &.{ "idle", "run" });
 }
 
+test "an override declares no dependency: an import of its package is undeclared, and it is never unused" {
+    var graph = try (f.Fixture{ .items = &.{
+        .{ .path = "build.zig.zon", .text = ".{ .name = .p, .dependencies = .{ .visor = .{ .path = \"v\" } }, .overrides = .{ .visor = .{ .path = \"fork\" }, .deep = .{ .path = \"deep\" }, .idle = .{ .path = \"idle\" } } }" },
+        .{ .path = "a.zig", .text = "const visor = @import(\"visor\"); const deep = @import(\"deep\"); pub const x = .{ visor.x, deep.x };" },
+    } }).scan(a, .{});
+    defer graph.deinit();
+    try eq(4, graph.dependencies().len);
+    try expectFindings(&graph, .{ .name = "deps", .unused = &.{ .runtime, .development, .override } }, &.{"deep"}, &.{});
+    // Nor by the name a rule gives the import.
+    try expectFindings(&graph, .{ .name = "deps", .names = &.{.{ .import = "deep", .package = "idle" }} }, &.{"deep"}, &.{});
+}
+
 test "a manifest's own package is never undeclared, by the name its ecosystem imports it" {
     var graph = try (f.Fixture{
         .items = &.{

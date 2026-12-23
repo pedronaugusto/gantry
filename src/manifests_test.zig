@@ -229,6 +229,7 @@ test "every list of a ZON manifest declares its packages, in its field's group" 
     // Written in another order than they are read, one package in two lists.
     const deps = try g.manifests.parse(arena.allocator(), "build.zig.zon",
         \\.{
+        \\ .overrides = .{ .fork = .{ .url = "https://host/fork.tar.gz", .hash = "fork-1" } },
         \\ .tools = .{ .gate = .{ .url = "https://host/gate.tar.gz", .hash = "gate-1", .lazy = true } },
         \\ .dev_dependencies = .{ .doubles = .{ .url = "git+https://host/doubles#v1", .hash = "doubles-1" }, .lib = .{ .path = "../lib" } },
         \\ .dependencies = .{ .lib = .{ .path = "../lib" } },
@@ -240,6 +241,7 @@ test "every list of a ZON manifest declares its packages, in its field's group" 
         .{ .group = "dev_dependencies", .name = "doubles", .requirement = "doubles-1", .origin = .remote, .scope = .development },
         .{ .group = "dev_dependencies", .name = "lib", .requirement = "", .origin = .local, .scope = .development },
         .{ .group = "tools", .name = "gate", .requirement = "gate-1", .origin = .remote, .scope = .development },
+        .{ .group = "overrides", .name = "fork", .requirement = "fork-1", .origin = .remote, .scope = .override },
     };
     try eq(expected.len, deps.len);
     for (expected, deps) |want, found| {
@@ -266,6 +268,7 @@ test "a ZON list Zig passes over, of another shape, is unsupported and hides not
         ".tools = .none",
         ".tools = .{ .kept = .{ .path = \"k\" }, .x = \"x\" }",
         ".dev_dependencies = .{ .x = .{ .url = \"x\", .path = \"x\" } }",
+        ".overrides = .{ .x = .{ .path = 1 } }",
     }) |field| {
         const text = try arena.allocator().print(".{{ .name = .app, {s}, .dependencies = .{{ .lib = .{{ .path = \"../lib\" }} }} }}", .{field});
         const declared = try g.manifests.read(arena.allocator(), "build.zig.zon", text);
