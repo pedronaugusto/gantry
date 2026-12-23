@@ -249,7 +249,8 @@ and cycles. Exceptions apply to a named restriction. Path patterns are git's, re
 [sweep](https://github.com/pedronaugusto/sweep): `*`, `?` and brackets stay within a
 component, `**` standing as a whole component spans zero or more of them, so `a/**` is
 what lies under `a` and not `a` itself, `**` inside a component (`a**`) is `*`, and `\`
-escapes. A pattern without `/` matches the base name. `rules.matches(pattern, path)` says
+escapes. A pattern matches the whole path from the graph's root: `build.zig` is that file
+of the root alone, and `**/build.zig` one at any depth. `rules.matches(pattern, path)` says
 whether one pattern matches, returning `error.InvalidPattern` or `error.PatternTooLong`
 for malformed patterns. For repeated matches, use `rules.Globs` with an arena: `try globs.get(.path, pattern)`
 returns a compiled `rules.Pattern`; `try globs.list(.path, patterns)` and `rules.anyOf` match a set.

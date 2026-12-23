@@ -30,6 +30,7 @@ pub const Options = struct {
     python_star_reexports: bool = true,
     /// Path patterns (as layer patterns read them) of test files beyond each
     /// language's own conventions: every import of a matching file is `test`.
+    /// `support.zig` is that file of the root, `**/support.zig` any so named.
     /// Zig has no convention, so its callers name theirs (`src/testing/**`).
     test_paths: []const []const u8 = &.{},
     /// Record the identifiers and string values these rules name, from

@@ -183,6 +183,22 @@ test "test_paths make every import of a matching file test" {
     try f.edge(&plain, "src/testing/support.zig", "src/app.zig", .import, 1);
 }
 
+test "a test path without a slash names a file of the root, and one after **/ a file at any depth" {
+    const fixture: f.Fixture = .{ .items = &.{
+        .{ .path = "support.zig", .text = "pub const util = @import(\"src/util.zig\");" },
+        .{ .path = "src/support.zig", .text = "pub const util = @import(\"util.zig\");" },
+        .{ .path = "src/util.zig" },
+    } };
+    var root = try fixture.scan(a, .{ .test_paths = &.{"support.zig"} });
+    defer root.deinit();
+    try f.edge(&root, "support.zig", "src/util.zig", .@"test", 1);
+    try f.edge(&root, "src/support.zig", "src/util.zig", .import, 1);
+    var any = try fixture.scan(a, .{ .test_paths = &.{"**/support.zig"} });
+    defer any.deinit();
+    try f.edge(&any, "support.zig", "src/util.zig", .@"test", 1);
+    try f.edge(&any, "src/support.zig", "src/util.zig", .@"test", 1);
+}
+
 test "a production import of a test file is a production edge where an import names one file" {
     const fixture: f.Fixture = .{ .items = &.{
         .{ .path = "src/app.zig", .text = "pub const support = @import(\"testing/support.zig\");" },

@@ -14,6 +14,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A `build.zig.zon` declares the packages of its `.dev_dependencies`, `.tools` and `.overrides` too, the lists bay reads, after those of `.dependencies`: `manifests.parse` and `manifests.read` give each with its list as `group`, as `graph.dependencies()` does. The first two are `development` by `scope()`. A caller that wants what a consumer fetches keeps those whose `group` is `dependencies`.
 - `Dependency.Scope.override` is new, an entry of `.overrides`: the root's word on which copy of a package is built, and no dependency. A switch over every scope needs its prong, and a reader of what a package depends on passes it over, as a dependency rule does.
 - `ImportExpression.zon_dependencies` is new, a `.dev_dependencies`, `.tools` or `.overrides` that is no list of packages: a switch over every value needs its prong, and `strict_imports` refuses it.
+- A path pattern without `/` names a file of the graph's root. It matched the last component of a path at any depth: write `**/main.zig` for that. This is so wherever gantry reads a path pattern: every rule, `Options.test_paths`, a named module's `from`, a report's layers, `rules.matches` and `rules.Globs`.
 
 ### Added
 

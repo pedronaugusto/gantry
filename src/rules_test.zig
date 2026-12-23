@@ -12,7 +12,9 @@ test "path globs are component-aware and double-star covers zero directories" {
         .{ .pattern = "**/main.zig", .path = "main.zig", .want = true },
         .{ .pattern = "**/a/**/b", .path = "x/a/z/a/b", .want = true },
         .{ .pattern = "**/a/**/b", .path = "x/a/z/a/c", .want = false },
-        .{ .pattern = "a?c*", .path = "dir/abcde", .want = true },
+        .{ .pattern = "a?c*", .path = "abcde", .want = true },
+        .{ .pattern = "a?c*", .path = "dir/abcde", .want = false },
+        .{ .pattern = "**/a?c*", .path = "dir/abcde", .want = true },
         .{ .pattern = "src/*", .path = "src/deep/x", .want = false },
         .{ .pattern = "src/**", .path = "src", .want = false },
         .{ .pattern = "src/**", .path = "src/x", .want = true },
@@ -284,15 +286,33 @@ test "transitive findings agree with an independent nearest-target search" {
         try eq(k, findings.len);
     }
 }
-test "path patterns: ** is a whole component, a/** is what lies under a, a slashless pattern the base name" {
+test "path patterns: ** is a whole component, a/** is what lies under a, a slashless pattern a file of the root" {
     const m = g.rules.matches;
     try std.testing.expect(!try m("a/**", "a"));
     try std.testing.expect(try m("a/**", "a/b/c"));
     try std.testing.expect(try m("a/**/c", "a/c"));
     try std.testing.expect(!try m("a**/c", "ax/y/c"));
     try std.testing.expect(try m("a**/c", "ax/c"));
-    try std.testing.expect(try m("*.zig", "src/x/a.zig"));
+    try std.testing.expect(try m("a.zig", "a.zig"));
+    try std.testing.expect(!try m("a.zig", "src/a.zig"));
+    try std.testing.expect(!try m("*.zig", "src/x/a.zig"));
+    try std.testing.expect(try m("**/a.zig", "a.zig"));
+    try std.testing.expect(try m("**/a.zig", "src/x/a.zig"));
     try std.testing.expect(!try m("src/*.zig", "src/x/a.zig"));
+}
+test "a rule names a file of the root by its name alone, and one at any depth after **/" {
+    var graph = try g.Graph.fromEdges(a, &.{ "app.zig", "main.zig", "src/main.zig" }, &.{
+        .{ .from = "app.zig", .to = "main.zig" },
+        .{ .from = "app.zig", .to = "src/main.zig" },
+    });
+    defer graph.deinit();
+    var root = try graph.check(a, .{ .nothing_imports = &.{.{ .name = "entry", .to = "main.zig" }} });
+    defer root.deinit();
+    try eq(1, root.items().len);
+    try std.testing.expectEqualStrings("main.zig", root.items()[0].edge.?.to);
+    var any = try graph.check(a, .{ .nothing_imports = &.{.{ .name = "entry", .to = "**/main.zig" }} });
+    defer any.deinit();
+    try eq(2, any.items().len);
 }
 test "a rule pattern sweep refuses fails the check, whatever the graph holds" {
     var graph = try (f.Fixture{ .items = &.{
@@ -322,7 +342,7 @@ test "public compiled globs own keys and share the one-shot dialect" {
     const compiled = try globs.get(.path, &key);
     key[0] = 'x';
     try expect(compiled == try globs.get(.path, "*.zig"));
-    const paths = try globs.list(.path, &.{ "src/**", "*.zig" });
+    const paths = try globs.list(.path, &.{ "src/**", "**/*.zig" });
     try expect(g.rules.anyOf(paths, "deep/a.zig"));
     try expect(!g.rules.anyOf(paths, "deep/a.c"));
     try expect(g.rules.literal("src/a.zig"));

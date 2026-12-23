@@ -61,7 +61,7 @@ test "a token rule reports path line and column outside its owners" {
     } };
     const owned: []const g.rules.TokenRule = &.{
         .{ .name = "console", .tokens = &.{"CreateFileW"}, .owners = &.{"src/owner/*.zig"} },
-        .{ .name = "sequences", .kind = .string, .tokens = &.{"*\x1b[*"}, .owners = &.{ "src/owner/**", "fixture.zig" } },
+        .{ .name = "sequences", .kind = .string, .tokens = &.{"*\x1b[*"}, .owners = &.{ "src/owner/**", "**/fixture.zig" } },
     };
     var graph = try fixture.scan(a, .{ .tokens = owned });
     defer graph.deinit();
