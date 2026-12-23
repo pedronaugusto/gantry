@@ -282,6 +282,6 @@ pub fn normalize(arena: std.mem.Allocator, label: []const u8) std.mem.Allocator.
     }
     if (collapsed.items.len == 0) return null;
     var folded: std.Io.Writer.Allocating = .init(arena);
-    xenoglyph.case.write(.fold, collapsed.items, &folded.writer, .{}) catch return error.OutOfMemory;
+    xenoglyph.case.write(&folded.writer, .fold, collapsed.items, .{}) catch return error.OutOfMemory;
     return folded.written();
 }
