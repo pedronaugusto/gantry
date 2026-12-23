@@ -223,6 +223,61 @@ test "ZON selects root dependencies after nested blocks and decodes field names"
     try eq(0, nested.len);
 }
 
+test "every list of a ZON manifest declares its packages, in its field's group" {
+    var arena: std.heap.ArenaAllocator = .init(a);
+    defer arena.deinit();
+    // Written in another order than they are read, one package in two lists.
+    const deps = try g.manifests.parse(arena.allocator(), "build.zig.zon",
+        \\.{
+        \\ .tools = .{ .gate = .{ .url = "https://host/gate.tar.gz", .hash = "gate-1", .lazy = true } },
+        \\ .dev_dependencies = .{ .doubles = .{ .url = "git+https://host/doubles#v1", .hash = "doubles-1" }, .lib = .{ .path = "../lib" } },
+        \\ .dependencies = .{ .lib = .{ .path = "../lib" } },
+        \\ .coexist = .{ .other },
+        \\}
+    );
+    const expected = [_]struct { group: []const u8, name: []const u8, requirement: []const u8, origin: g.Dependency.Origin, scope: g.Dependency.Scope }{
+        .{ .group = "dependencies", .name = "lib", .requirement = "", .origin = .local, .scope = .runtime },
+        .{ .group = "dev_dependencies", .name = "doubles", .requirement = "doubles-1", .origin = .remote, .scope = .development },
+        .{ .group = "dev_dependencies", .name = "lib", .requirement = "", .origin = .local, .scope = .development },
+        .{ .group = "tools", .name = "gate", .requirement = "gate-1", .origin = .remote, .scope = .development },
+    };
+    try eq(expected.len, deps.len);
+    for (expected, deps) |want, found| {
+        try std.testing.expectEqualStrings(want.group, found.group);
+        try std.testing.expectEqualStrings(want.name, found.name);
+        try std.testing.expectEqualStrings(want.requirement, found.requirement);
+        try eq(want.origin, found.origin);
+        try eq(want.scope, found.scope());
+    }
+    // Each name of the list is a field that is read, and its declarations' group.
+    for (g.manifests.zon_lists) |list| {
+        const one = try g.manifests.parse(arena.allocator(), "build.zig.zon", try arena.allocator().print(".{{ .{s} = .{{ .x = .{{ .path = \"x\" }} }} }}", .{list}));
+        try eq(1, one.len);
+        try std.testing.expectEqualStrings(list, one[0].group);
+    }
+}
+
+test "a ZON list Zig passes over, of another shape, is unsupported and hides nothing else" {
+    var arena: std.heap.ArenaAllocator = .init(a);
+    defer arena.deinit();
+    for ([_][]const u8{
+        ".tools = .{ \"fmt\", \"lsp\" }",
+        ".tools = -1",
+        ".tools = .none",
+        ".tools = .{ .kept = .{ .path = \"k\" }, .x = \"x\" }",
+        ".dev_dependencies = .{ .x = .{ .url = \"x\", .path = \"x\" } }",
+    }) |field| {
+        const text = try arena.allocator().print(".{{ .name = .app, {s}, .dependencies = .{{ .lib = .{{ .path = \"../lib\" }} }} }}", .{field});
+        const declared = try g.manifests.read(arena.allocator(), "build.zig.zon", text);
+        try std.testing.expectEqualStrings("app", declared.name.?);
+        try eq(1, declared.dependencies.len);
+        try dep(declared.dependencies, "lib", "../lib");
+        try eq(1, declared.unsupported.len);
+        try eq(g.ImportExpression.zon_dependencies, declared.unsupported[0].expression);
+        try std.testing.expect(std.mem.startsWith(u8, text[declared.unsupported[0].offset..], field));
+    }
+}
+
 test "ZON validates the whole document before extracting declarations" {
     var arena: std.heap.ArenaAllocator = .init(a);
     defer arena.deinit();
@@ -319,12 +374,13 @@ test "ZON scan records a malformed tail instead of reporting part of the manifes
 fn zonAllocations(alloc: std.mem.Allocator) !void {
     var arena: std.heap.ArenaAllocator = .init(alloc);
     defer arena.deinit();
-    var text = ".{ .dependencies = .{ .@\"lib-x\" = .{ .path = \"../lib\" }, .remote = .{ .url = \"https://x\", .hash = \"abc\" } } }".*;
+    var text = ".{ .dependencies = .{ .@\"lib-x\" = .{ .path = \"../lib\" }, .remote = .{ .url = \"https://x\", .hash = \"abc\" } }, .dev_dependencies = .{ .t = .{ .path = \"../t\" } }, .tools = 1 }".*;
     const deps = try g.manifests.parse(arena.allocator(), "build.zig.zon", &text);
     @memset(&text, ' ');
     try dep(deps, "lib-x", "../lib");
     try dep(deps, "remote", "https://x");
-    try eq(2, deps.len);
+    try dep(deps, "t", "../t");
+    try eq(3, deps.len);
     try std.testing.expectEqualStrings("abc", deps[1].requirement);
     _ = g.manifests.parse(arena.allocator(), "build.zig.zon", ".{ .dependencies = .{}, .tail = }") catch |err| {
         if (err == error.OutOfMemory) return err;

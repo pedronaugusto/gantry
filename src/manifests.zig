@@ -12,6 +12,12 @@ const p = @import("path.zig");
 pub const names = [_][]const u8{ "build.zig.zon", "package.json", "Cargo.toml", "go.mod", "pyproject.toml", "pom.xml", "build.gradle", "build.gradle.kts" };
 /// The manifest extensions `parse` reads, for manifests named after their package.
 pub const extensions = [_][]const u8{".nimble"};
+/// The fields of a `build.zig.zon` that list packages, each the `group` of the
+/// dependencies it declares: Zig's own, then the two bay reads and Zig passes
+/// over, so that a consumer fetches nothing they pin. `dev_dependencies` is
+/// what the package's tests and benchmarks compile against, `tools` what its
+/// development build runs.
+pub const zon_lists = [_][]const u8{ "dependencies", "dev_dependencies", "tools" };
 /// Whether `path`'s base name is one of `names` or ends in one of `extensions`.
 pub fn supported(path: []const u8) bool {
     const name = p.base(path);
@@ -42,8 +48,10 @@ pub const ParseError = ReadError;
 /// `arena` must be an arena: parser workspaces and strings share its lifetime.
 /// Returned declarations borrow text or that arena; parse does not own either.
 /// ZON validates the whole document, its braces nested at most 128 deep, and
-/// reads only the root struct dependencies.
-/// Invalid ZON or dependency shapes return InvalidManifest, with no partial result.
+/// reads only the root struct's `zon_lists`, in that order.
+/// Invalid ZON or `dependencies` shapes return InvalidManifest, with no partial result.
+/// The other two lists are no fields of Zig's: one of another shape declares
+/// nothing and is unsupported, and the rest of the manifest is read.
 pub fn parse(arena: std.mem.Allocator, path: []const u8, text: []const u8) ParseError![]const t.Dependency {
     return (try read(arena, path, text)).dependencies;
 }
@@ -62,7 +70,7 @@ pub fn readSupported(arena: std.mem.Allocator, path: []const u8, text: []const u
     if (std.mem.eql(u8, name, "package.json")) {
         own = try json(arena, path, text, &out);
     } else if (std.mem.eql(u8, name, "build.zig.zon")) {
-        own = try zon(arena, path, text, &out);
+        own = try zon(arena, path, text, &out, &unsupported);
     } else if (std.mem.eql(u8, name, "go.mod")) {
         own = try goMod(arena, path, text, &out);
     } else if (std.mem.eql(u8, name, "Cargo.toml") or std.mem.eql(u8, name, "pyproject.toml")) {
@@ -144,7 +152,7 @@ fn zonBounded(source: [:0]const u8) bool {
         negated = tag == .minus;
     }
 }
-fn zon(gpa: std.mem.Allocator, path: []const u8, text: []const u8, out: *std.ArrayList(t.Dependency)) ReadSupportedError!?[]const u8 {
+fn zon(gpa: std.mem.Allocator, path: []const u8, text: []const u8, out: *std.ArrayList(t.Dependency), unsupported: *std.ArrayList(t.UnsupportedReference)) ReadSupportedError!?[]const u8 {
     // Zig source is UTF-8, and std's literal parsing reads past a sequence cut
     // short (`'\xc3'` panics in `std.zig.parseCharLiteral`, Zig 0.17.0).
     if (!std.unicode.utf8ValidateSlice(text)) return error.InvalidManifest;
@@ -164,27 +172,46 @@ fn zon(gpa: std.mem.Allocator, path: []const u8, text: []const u8, out: *std.Arr
         .string_literal => |literal| try gpa.dupe(u8, literal),
         else => null,
     } else null;
-    const deps = (try zonField(&zoir, root, "dependencies")) orelse return own;
-    if (deps == .empty_literal) return own;
+    if (root != .struct_literal) return own;
+    for (zon_lists, 0..) |list, order| {
+        const at = for (root.struct_literal.names, 0..) |field, i| {
+            if (std.mem.eql(u8, field.get(&zoir), list)) break root.struct_literal.vals.at(@intCast(i));
+        } else continue;
+        const before = out.items.len;
+        zonList(gpa, path, &zoir, at.get(&zoir), list, out) catch |err| switch (err) {
+            error.InvalidManifest => {
+                if (order == 0) return err;
+                out.shrinkRetainingCapacity(before);
+                // A field's value follows its `.`, name and `=`.
+                try unsupported.append(gpa, .{ .offset = ast.tokenStart(ast.firstToken(at.getAstNode(&zoir)) - 3), .expression = .zon_dependencies });
+            },
+            else => |e| return e,
+        };
+    }
+    return own;
+}
+/// The packages the field `list` of a ZON manifest pins, `deps` its value.
+fn zonList(gpa: std.mem.Allocator, path: []const u8, zoir: *const std.zig.Zoir, deps: std.zig.Zoir.Node, list: []const u8, out: *std.ArrayList(t.Dependency)) error{ InvalidManifest, OutOfMemory }!void {
+    if (deps == .empty_literal) return;
     if (deps != .struct_literal) return error.InvalidManifest;
     for (deps.struct_literal.names, 0..) |name, i| {
-        const value = deps.struct_literal.vals.at(@intCast(i)).get(&zoir);
-        const url = try zonString(&zoir, value, "url");
-        const local = try zonString(&zoir, value, "path");
-        const hash = try zonString(&zoir, value, "hash");
+        const value = deps.struct_literal.vals.at(@intCast(i)).get(zoir);
+        const url = try zonString(zoir, value, "url");
+        const local = try zonString(zoir, value, "path");
+        const hash = try zonString(zoir, value, "hash");
         if (url != null and local != null) return error.InvalidManifest;
-        if (try zonField(&zoir, value, "lazy")) |lazy| {
+        if (try zonField(zoir, value, "lazy")) |lazy| {
             if (lazy != .true and lazy != .false) return error.InvalidManifest;
         }
         try out.append(gpa, .{
             .manifest = path,
-            .name = try gpa.dupe(u8, name.get(&zoir)),
+            .name = try gpa.dupe(u8, name.get(zoir)),
             .source = try gpa.dupe(u8, url orelse local orelse ""),
             .requirement = try gpa.dupe(u8, hash orelse ""),
+            .group = list,
             .origin = if (url != null) .remote else if (local != null) .local else .registry,
         });
     }
-    return own;
 }
 fn zonField(zoir: *const std.zig.Zoir, node: std.zig.Zoir.Node, name: []const u8) error{InvalidManifest}!?std.zig.Zoir.Node {
     if (node == .empty_literal) return null;

@@ -210,7 +210,11 @@ cannot read, such as a Gradle version catalog entry, an interpolated coordinate,
 the file's length, declares nothing and appears in `graph.unsupported()`.
 A declaration's `scope()` is runtime, development, optional or build, read from its
 manifest's own groups; a `go.mod` requirement marked `// indirect` is in group
-`indirect`. Its `origin` is registry, local, remote or workspace, taken from
+`indirect`. A `build.zig.zon` declares the packages of its `.dependencies` and of the two
+lists bay reads, `.dev_dependencies` and `.tools` (`manifests.zon_lists`): a declaration's
+`group` is its list, and those of the last two are development. Zig passes over those two,
+so one of another shape is unsupported and the rest of the manifest is read. A
+declaration's `origin` is registry, local, remote or workspace, taken from
 the key or form that named its `source` (a ZON `.path` is local however it is written),
 and `revision()` is a pin the remote source spells in its own text. The TOML and Go
 declaration readers do not validate their entire formats.

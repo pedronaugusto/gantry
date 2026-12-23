@@ -11,10 +11,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The module `gantry.zig` is gone: its `build` is `gantry.zig_build`, and a scan needs no frontend for Zig.
 - `gantry.zig_frontend` is gone: drop it from `Options.frontends`, and write `.{ .language = .zig }` for `gantry.imports`.
 - `error.FrontendMissing` is gone from `ImportsError` and `ScanError`, which no scan or read returned: drop its switch prong.
+- A `build.zig.zon` declares the packages of its `.dev_dependencies` and `.tools` too, the lists bay reads, after those of `.dependencies`: `manifests.parse`, `manifests.read` and a scan's `graph.dependencies()` give each with its list as `group` and `development` as `scope()`. A caller that wants what a consumer fetches keeps those whose `group` is `dependencies`.
+- `ImportExpression.zon_dependencies` is new, a `.dev_dependencies` or `.tools` that is no list of packages: a switch over every value needs its prong, and `strict_imports` refuses it.
+
+### Added
+
+- `manifests.zon_lists`: the fields of a `build.zig.zon` that list packages, Zig's own first.
 
 ### Fixed
 
 - A frontend listed in `Options.frontends` reads its language in gantry's place in every pass of a scan: one listed for Go, Java or Rust, or for Python with `python_star_reexports` on, was passed over, its token units with it.
+- A dependency rule takes a Zig import of a package its manifest pins in `.dev_dependencies` or `.tools` as declared. It was reported `undeclared`.
 
 ## [0.5.3] - 2026-12-23
 

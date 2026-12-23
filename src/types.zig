@@ -84,13 +84,15 @@ pub const Dependency = struct {
         /// `dependencies`, PEP 621 `project.dependencies`, Poetry's main
         /// table, Nimble `requires`, Maven `compile`, `runtime` and
         /// `system` scopes, Gradle `implementation`, `api`, `runtimeOnly`
-        /// and other configurations, every ZON and Go requirement.
+        /// and other configurations, ZON `dependencies`, every Go
+        /// requirement.
         runtime,
         /// To develop or test: npm `devDependencies`, Cargo
         /// `dev-dependencies`, PEP 735 `dependency-groups`, Poetry's
         /// `dev-dependencies` and named groups, Nimble `taskRequires`,
         /// Maven `test` scope, Gradle test configurations (`testImplementation`,
-        /// `androidTestImplementation`, `testFixturesApi`).
+        /// `androidTestImplementation`, `testFixturesApi`), ZON
+        /// `dev_dependencies` and `tools`.
         development,
         /// Only when asked for: npm `optionalDependencies`, PEP 621
         /// `project.optional-dependencies` (extras), Nimble `feature` blocks,
@@ -111,6 +113,7 @@ pub const Dependency = struct {
             if (std.mem.eql(u8, dep.group, "optionalDependencies")) return .optional;
             return .runtime;
         }
+        if (std.mem.eql(u8, manifest, "build.zig.zon")) return if (std.mem.eql(u8, dep.group, "dependencies")) .runtime else .development;
         if (std.mem.eql(u8, manifest, "pyproject.toml")) {
             if (std.mem.eql(u8, dep.group, "project.dependencies") or std.mem.eql(u8, dep.group, "tool.poetry.dependencies")) return .runtime;
             if (std.mem.startsWith(u8, dep.group, "project.optional-dependencies.")) return .optional;

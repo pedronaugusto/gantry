@@ -99,6 +99,18 @@ test "Zig, Nim and Java imports join their manifests" {
     try expectFindings(&graph, .{ .name = "deps", .from = "j/**", .names = &.{.{ .import = "com.google.common", .package = "guava" }}, .ignore = &.{"javax.*"} }, &.{}, &.{});
 }
 
+test "a package a Zig manifest develops with is declared, and unused only where its scope is asked for" {
+    var graph = try (f.Fixture{ .items = &.{
+        .{ .path = "build.zig.zon", .text = ".{ .name = .p, .dependencies = .{ .visor = .{ .path = \"v\" } }, .dev_dependencies = .{ .doubles = .{ .path = \"d\" }, .idle = .{ .path = \"i\" } }, .tools = .{ .gate = .{ .path = \"g\" }, .run = .{ .path = \"r\" } } }" },
+        .{ .path = "build.zig", .text = "const gate = @import(\"gate\"); const other = @import(\"other\"); pub fn build() void { gate.add(); other.add(); }" },
+        .{ .path = "src/a.zig", .text = "const visor = @import(\"visor\"); pub const x = visor.x; test { _ = @import(\"doubles\"); }" },
+    } }).scan(a, .{});
+    defer graph.deinit();
+    try eq(5, graph.dependencies().len);
+    try expectFindings(&graph, .{ .name = "deps" }, &.{"other"}, &.{});
+    try expectFindings(&graph, .{ .name = "deps", .unused = &.{ .runtime, .development } }, &.{"other"}, &.{ "idle", "run" });
+}
+
 test "a manifest's own package is never undeclared, by the name its ecosystem imports it" {
     var graph = try (f.Fixture{
         .items = &.{

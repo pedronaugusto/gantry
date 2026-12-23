@@ -72,6 +72,9 @@ pub const ImportExpression = enum {
     maven_dependency,
     /// A Gradle `dependencies` statement that is not a literal declaration.
     gradle_dependency,
+    /// A `build.zig.zon` `dev_dependencies` or `tools`, fields Zig passes
+    /// over, that is no list of packages.
+    zon_dependencies,
 };
 
 /// Owned by Imports or Graph, with a byte offset at the construct's start.
