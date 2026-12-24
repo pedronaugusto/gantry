@@ -362,7 +362,7 @@ pub fn check(comptime dependencies: type, gpa: std.mem.Allocator, g: anytype, ru
         for (g.tokens()) |*token| {
             if (token.kind == .sequence) {
                 for (sequences) |sequence| {
-                    if (sequenceMatches(sequence, token.text)) break;
+                    if (sequenceMatches(sequence, token.parts)) break;
                 } else continue;
             } else if (token.kind != r.kind or !anyOf(tokens, token.text)) continue;
             if (!anyOf(owners, token.path)) try out.items.append(out.gpa, .{ .rule = r.name, .reason = .token, .token = token });
@@ -556,10 +556,10 @@ pub fn matchesToken(pattern: []const u8, text: []const u8) sweep.PatternError!bo
 }
 const token_options: sweep.Options = .{ .syntax = .{ .separator = null, .escape = false, .brackets = .none } };
 
-fn sequenceMatches(patterns: []const *const sweep.Pattern, text: []const u8) bool {
-    var parts = std.mem.splitScalar(u8, text, ' ');
-    for (patterns) |pattern| if (!pattern.matches(parts.next() orelse return false)) return false;
-    return parts.next() == null;
+fn sequenceMatches(patterns: []const *const sweep.Pattern, parts: []const []const u8) bool {
+    if (patterns.len != parts.len) return false;
+    for (patterns, parts) |pattern, part| if (!pattern.matches(part)) return false;
+    return true;
 }
 
 /// Whether a path pattern is one literal path, rather than a glob.

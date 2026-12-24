@@ -46,6 +46,9 @@ pub const Token = struct {
     kind: Token.Kind,
     /// The identifier, decoded string, or code sequence joined with spaces.
     text: []const u8,
+    /// A sequence's code tokens in order, each a slice of `text`: a quoted
+    /// name can hold a space of its own. Empty for the other kinds.
+    parts: []const []const u8 = &.{},
     /// Byte offset of the token's first byte, or of the opening quote of a
     /// string. A Zig `@"name"` is an identifier that starts at its `@`.
     offset: usize,

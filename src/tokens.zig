@@ -200,16 +200,22 @@ const File = struct {
             for (parts, 0..) |part, i| {
                 if (!part.matches(f.back(parts.len - i).text)) break;
             } else {
-                var text: std.ArrayList(u8) = .empty;
-                for (0..parts.len) |i| {
-                    if (text.items.len > 0) try text.append(f.scratch, ' ');
-                    try text.appendSlice(f.scratch, f.back(parts.len - i).text);
-                }
                 const offset = f.back(parts.len).offset;
-                // Several rules may name the same occurrence.
+                // Several rules may name the same occurrence: it ends at this
+                // token, so where it starts tells it from the others.
                 for (r.found.items[recorded..]) |found| {
-                    if (found.kind == .sequence and found.offset == offset and std.mem.eql(u8, found.text, text.items)) break;
+                    if (found.kind == .sequence and found.offset == offset) break;
                 } else {
+                    var length = parts.len - 1;
+                    for (0..parts.len) |i| length += f.back(parts.len - i).text.len;
+                    var text: std.ArrayList(u8) = try .initCapacity(r.strings, length);
+                    const spelled = try r.strings.alloc([]const u8, parts.len);
+                    for (spelled, 0..) |*slot, i| {
+                        if (i > 0) text.appendAssumeCapacity(' ');
+                        const from = text.items.len;
+                        text.appendSliceAssumeCapacity(f.back(parts.len - i).text);
+                        slot.* = text.items[from..];
+                    }
                     while (f.counted < offset) : (f.counted += 1) if (f.source[f.counted] == '\n') {
                         f.line += 1;
                         f.line_start = f.counted + 1;
@@ -219,7 +225,8 @@ const File = struct {
                     try r.found.append(r.strings, .{
                         .kind = .sequence,
                         .path = f.path,
-                        .text = try r.strings.dupe(u8, text.items),
+                        .text = text.items,
+                        .parts = spelled,
                         .offset = offset,
                         .line = f.line - back_lines,
                         .column = offset - start + 1,

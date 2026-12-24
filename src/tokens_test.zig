@@ -286,6 +286,19 @@ test "token sequences cannot match fragments of Zig operators" {
     for (findings.items()) |finding| try eqs("assignment.zig", finding.token.?.path);
 }
 
+test "a sequence's quoted name with a space in it is one token to the check too" {
+    const owned = [_]g.rules.TokenRule{.{ .name = "sync", .sequences = &.{ &.{ "*", ".", "sync", "(" }, &.{ "my*", ".", "*", "(" } } }};
+    var graph = try (f.Fixture{ .items = &.{.{ .path = "a.zig", .text = "@\"my file\".sync(io);" }} }).scan(a, .{ .tokens = &owned });
+    defer graph.deinit();
+    var findings = try graph.check(a, .{ .tokens = &owned });
+    defer findings.deinit();
+    try eq(1, findings.items().len);
+    const token = findings.items()[0].token.?;
+    try eqs("my file . sync (", token.text);
+    try eq(4, token.parts.len);
+    try eqs("my file", token.parts[0]);
+}
+
 test "token sequences match quoted Zig identifiers and whole operators" {
     const owned = [_]g.rules.TokenRule{
         .{ .name = "sync", .sequences = &.{&.{ ".", "sync", "(" }} },

@@ -22,6 +22,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `manifests.zon_lists`: the fields of a `build.zig.zon` that list packages, Zig's own first.
 - `Reference.form`: how the source spells a reference, a `gantry.frontend.Form`, such as a Rust `mod`, a `use` path or a crate's name.
 - `Dependency.Scope.depends`: whether the package depends on what is declared so, false for `override` and `workspace`.
+- `Token.parts`: a recorded code sequence's tokens, each a slice of its `text`.
 
 ### Changed
 
@@ -48,6 +49,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A dependency rule no longer reports an entry of `[workspace.dependencies]` as `unused` by the package at the workspace's root, nor takes one as that package's own declaration.
 - A `package.json` or a JS/TS config that gives a key twice is read by the last one, as npm and `tsc` read it. It was invalid as a whole, wherever the key stood.
 - A literal Gradle declaration, or a Nimble `requires(` or `taskRequires(`, wrapped over lines, with or without a comma after its last argument, declares its dependencies. It was unsupported.
+- A token rule's sequence that a scan matched on a quoted Zig name with a space in it (`@"my file".sync(`) is reported. The check split the recorded text at spaces again and passed it.
 
 ## [0.5.3] - 2026-12-23
 
