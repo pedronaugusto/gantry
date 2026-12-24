@@ -24,6 +24,18 @@ test "Go local replacements are scoped and workspace overrides win" {
     try std.testing.expectEqual(2, graph.edges().len);
 }
 
+test "a go.mod block opens and closes at its bracket, spaced or not" {
+    var arena: std.heap.ArenaAllocator = .init(a);
+    defer arena.deinit();
+    const block = try g.manifests.parse(arena.allocator(), "go.mod", "module m\nrequire(\n\tgithub.com/x/y v1.0.0\n)\nreplace(\n\tgithub.com/x/y => ../y\n)\n");
+    try std.testing.expectEqual(1, block.len);
+    try std.testing.expectEqualStrings("github.com/x/y", block[0].name);
+    const empty = try g.manifests.parse(arena.allocator(), "go.mod", "module m\nrequire ()\nexclude()\nrequire github.com/x/y v1.0.0\n");
+    try std.testing.expectEqual(1, empty.len);
+    const work = try config.parse(arena.allocator(), "", "use(\n ./app\n)\nuse ./lib\n");
+    try std.testing.expectEqual(2, work.uses.len);
+}
+
 test "Go replacement routes module aliases and versions inside the repository" {
     var graph = try (f.Fixture{ .items = &.{
         .{ .path = "go.mod", .text = "module example.org/main\nrequire example.org/lib v1.2.0\nreplace example.org/lib v1.1.0 => ./wrong\nreplace example.org/lib v1.2.0 => \"./local lib\" // local\n" },

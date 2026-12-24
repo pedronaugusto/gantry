@@ -27,6 +27,13 @@ fn words(arena: std.mem.Allocator, line: []const u8) !Line {
                 start = null;
             }
             try out.append(arena, if (line[t.offset] == '`') t.text else try l.decode(arena, t.text));
+        } else if (t.is("(") or t.is(")")) {
+            // A word of its own, beside another or not: `require(`.
+            if (start) |s| {
+                try out.append(arena, line[s..end]);
+                start = null;
+            }
+            try out.append(arena, t.text);
         } else {
             if (start != null and t.offset != end) {
                 try out.append(arena, line[start.?..end]);
@@ -70,7 +77,8 @@ pub fn parse(arena: std.mem.Allocator, root: []const u8, text: []const u8) error
         }
         if (ws.len == 0) continue;
         if (std.mem.eql(u8, ws[0], "(")) {
-            block = directive;
+            // `require ()` opens and closes at once.
+            if (ws.len == 1 or !std.mem.eql(u8, ws[1], ")")) block = directive;
             continue;
         }
         if (std.mem.eql(u8, directive, "module")) name = ws[0];
