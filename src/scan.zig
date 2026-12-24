@@ -400,6 +400,7 @@ fn readSources(gpa: std.mem.Allocator, arena: std.mem.Allocator, g: *Graph, opti
                 .expression = record.expression,
             });
             const specs = recovery.specs;
+            const named = if (language == .python and options.python_initializers == .explicit) try importedNames(ctx, p, specs) else ImportedNames.empty;
             for (specs) |spec| {
                 progress.at(.resolution, p);
                 const kind: Kind = if (spec.kind == .@"test" or testFile(indexes.test_files, language.?, p)) .@"test" else spec.kind;
@@ -410,15 +411,8 @@ fn readSources(gpa: std.mem.Allocator, arena: std.mem.Allocator, g: *Graph, opti
                 };
                 try refs.append(arena, .{ .from = p, .name = if (prior != null) spec.name else try arena.dupe(u8, spec.name), .offset = spec.offset, .member = if (spec.member) |member| (if (prior != null) member else try arena.dupe(u8, member)) else null, .resolved = targets.len > 0, .kind = kind, .form = spec.form, .dead = spec.dead });
                 if (spec.member != null) continue;
-                if (language == .python and options.python_initializers == .explicit and spec.python_base and !spec.star) {
-                    var children: usize = 0;
-                    var missing = false;
-                    for (specs) |child| if (child.offset == spec.offset and !child.python_base) {
-                        children += 1;
-                        if ((try ctx.targets(p, .python, child)).len == 0) missing = true;
-                    };
-                    if (children > 0 and !missing) continue;
-                }
+                // An initializer every name of the import passes over is not used.
+                if (spec.python_base and !spec.star) if (named.get(spec.offset)) |all| if (all == .modules) continue;
                 for (targets) |target| {
                     const edge_kind: Kind = if (kind == .@"test" or (code_kind_module.targetDecides(language.?, spec.form) and testFile(indexes.test_files, language.?, target))) .@"test" else kind;
                     if (!enabled(options, edge_kind)) continue;
@@ -447,6 +441,19 @@ fn readSources(gpa: std.mem.Allocator, arena: std.mem.Allocator, g: *Graph, opti
         }
         _ = scratch.reset(.{ .retain_with_limit = scratch_kept });
     }
+}
+
+/// What the names each `from … import` lists are, by the statement's offset:
+/// all of them modules, or not.
+const ImportedNames = std.AutoHashMapUnmanaged(usize, enum { none, modules, mixed });
+fn importedNames(ctx: resolver.Context, from: []const u8, specs: []const t.Spec) !ImportedNames {
+    var found: ImportedNames = .empty;
+    for (specs) |spec| if (spec.python_base and !spec.star) try found.put(ctx.allocator, spec.offset, .none);
+    for (specs) |spec| if (!spec.python_base) if (found.getPtr(spec.offset)) |all| {
+        if (all.* == .mixed) continue;
+        all.* = if ((try ctx.targets(from, .python, spec)).len == 0) .mixed else .modules;
+    };
+    return found;
 }
 
 /// A file whose every import is `test`: by its language's convention, Rust

@@ -58,6 +58,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A Rust script's `#!/usr/bin/env …` line hides nothing after it: the `mod` and `use` declarations up to the file's first `]` were passed over. A JavaScript one is skipped whole too.
 - `go.mod` and `go.work` blocks open at their bracket without a space before it (`require(`), as Go reads them, and `require ()` closes the block it opens. The first lost every requirement in the block.
 - A Java import of very many segments resolves in time that grows with its length, not with its square.
+- With `python_initializers = .explicit` a Python file of very many `from … import` lines is scanned in time that grows with its length, not with its square.
 
 ## [0.5.3] - 2026-12-23
 

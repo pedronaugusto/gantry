@@ -4,6 +4,7 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const aegis = @import("aegis");
+const g = @import("../gantry.zig");
 const f = @import("support.zig");
 const a = std.testing.allocator;
 
@@ -12,6 +13,7 @@ const Case = struct {
     head: []const u8 = "",
     unit: []const u8,
     tail: []const u8 = "",
+    python_initializers: g.PythonInitializers = .ancestors,
     /// A file selected with it.
     beside: ?f.Item = null,
 };
@@ -35,6 +37,7 @@ const cases = [_]Case{
     .{ .path = "a.ts", .unit = "`${" },
     .{ .path = "a.py", .unit = "from (" },
     .{ .path = "a.py", .unit = "from " },
+    .{ .path = "a.py", .unit = "from a import b\n", .python_initializers = .explicit },
     .{ .path = "a.py", .unit = "import (" },
     .{ .path = "a.py", .unit = "if TYPE_CHECKING:\n import a\n" },
     .{ .path = "a.py", .unit = "__all__ = [\n" },
@@ -113,7 +116,7 @@ fn run(case: Case, units: usize) !Cost {
     var best: ?Cost = null;
     for (0..3) |_| {
         const start = try spent(io);
-        if (fixture.scan(a, .{ .kinds = &.{ .import, .type_only, .dynamic, .@"test", .link, .asset } })) |graph| {
+        if (fixture.scan(a, .{ .python_initializers = case.python_initializers, .kinds = &.{ .import, .type_only, .dynamic, .@"test", .link, .asset } })) |graph| {
             var owned = graph;
             owned.deinit();
         } else |err| switch (err) {
