@@ -79,6 +79,19 @@ test "backticks around code on one line are a span, not a fence (examples 138, 1
     try expectLinks("~~~ aa ``` ~~~\n[guide](guide.md)\n~~~\n", &.{});
 }
 
+test "a backtick closes no code span outside its own block (example 42): the links after it are read" {
+    try expectLinks("Press the ` key.\n\nSee [guide](guide.md), then run `make`.\n", &.{"guide.md"});
+    try expectLinks("Press the ` key.\n```\n`\n```\n[guide](guide.md)\n", &.{"guide.md"});
+    try expectLinks("# The ` key\nSee [guide](guide.md) and `make`\n", &.{"guide.md"});
+    try expectLinks("- the ` key\n- the [guide](guide.md) and `make`\n", &.{"guide.md"});
+    try expectLinks("> the ` key\n>\n> the [guide](guide.md) and `make`\n", &.{"guide.md"});
+    try expectLinks("a `span\nover [one](one.md) lines` and [two](two.md)\n", &.{"two.md"});
+}
+
+test "a fence inside a list item is code to its closing run, blank lines and all" {
+    try expectLinks("1.  Run\n\n    ```sh\n    # [one](one.md)\n\n    [two](two.md)\n    ```\n\n    [three](three.md)\n", &.{"three.md"});
+}
+
 test "a fence closes at a run as long with nothing after it (examples 124, 147), indented under four spaces (example 137)" {
     try expectLinks("```\n[one](one.md)\n``` md\n[two](two.md)\n```  \n[three](three.md)\n", &.{"three.md"});
     try expectLinks("````\n[one](one.md)\n```\n[two](two.md)\n````\r\n[three](three.md)\n", &.{"three.md"});

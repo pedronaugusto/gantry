@@ -95,6 +95,55 @@ pub const Fence = struct {
     }
 };
 
+/// Where the block holding `at` ends, which is the farthest a code span
+/// opened there can close: the next line that cannot continue it, or the end
+/// of the line for a heading.
+pub fn blockEnd(text: []const u8, at: usize) usize {
+    const line = if (std.mem.findScalarLast(u8, text[0..at], '\n')) |newline| newline + 1 else 0;
+    var next = lineAfter(text, at);
+    if (heading(inContainer(text[line..next]))) return next;
+    while (next < text.len) {
+        const after = lineAfter(text, next);
+        if (startsBlock(inContainer(text[next..after]))) return next;
+        next = after;
+    }
+    return text.len;
+}
+
+/// A line without the indentation and block quote marks before its text.
+fn inContainer(line: []const u8) []const u8 {
+    return std.mem.trimEnd(u8, std.mem.trimStart(u8, line, " \t>"), "\r\n");
+}
+
+/// Whether the line `rest` ends the paragraph before it: a blank line, a
+/// heading or the line under one, a thematic break, a fence or a list item.
+fn startsBlock(rest: []const u8) bool {
+    return blank(rest) or heading(rest) or underline(rest) or listItem(rest) or Fence.opens(rest) != null;
+}
+
+/// An ATX heading (CommonMark §4.2): one to six `#`, then a space or the end.
+fn heading(rest: []const u8) bool {
+    const level = std.mem.findNone(u8, rest, "#") orelse rest.len;
+    return level >= 1 and level <= 6 and (level == rest.len or rest[level] == ' ' or rest[level] == '\t');
+}
+
+/// A setext heading's underline or a thematic break (§4.3, §4.1): one mark
+/// repeated, with spaces or none between.
+fn underline(rest: []const u8) bool {
+    if (rest.len == 0 or std.mem.findScalar(u8, "=-*_", rest[0]) == null) return false;
+    for (rest) |c| if (c != rest[0] and c != ' ' and c != '\t') return false;
+    return true;
+}
+
+/// A list item's marker (§5.2), a bullet or up to nine digits and `.` or
+/// `)`, then a space.
+fn listItem(rest: []const u8) bool {
+    var mark: usize = 0;
+    while (mark < rest.len and mark < 9 and std.ascii.isDigit(rest[mark])) mark += 1;
+    if (mark + 1 >= rest.len or (rest[mark + 1] != ' ' and rest[mark + 1] != '\t')) return false;
+    return std.mem.findScalar(u8, if (mark == 0) "-*+" else ".)", rest[mark]) != null;
+}
+
 fn blank(s: []const u8) bool {
     for (s) |c| if (c != ' ' and c != '\t' and c != '\r') return false;
     return true;

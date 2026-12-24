@@ -71,7 +71,7 @@ pub fn links(arena: std.mem.Allocator, text: []const u8) room_module.Error![]con
         if (text[i] == '`') {
             var end = i;
             while (end < text.len and text[end] == '`') : (end += 1) {}
-            i = spans.close(i, end - i) orelse end;
+            i = spans.close(text, i, end - i) orelse end;
             continue;
         }
         if (std.mem.startsWith(u8, text[i..], "[[")) {
@@ -157,10 +157,13 @@ fn reference(arena: std.mem.Allocator, text: []const u8, i: usize, definitions: 
     return .{ .destination = found, .end = after };
 }
 /// Backtick runs by length, so a code span finds the next run of its own
-/// length (CommonMark's closer) without searching the text again.
+/// length in its own block (CommonMark's closer) without searching the text
+/// again.
 const CodeSpans = struct {
     /// Run starts by run length, ascending, with the next unread one.
     runs: std.AutoHashMapUnmanaged(usize, struct { starts: std.ArrayList(usize) = .empty, next: usize = 0 }) = .empty,
+    /// Where the block of the last opener ends.
+    block_end: usize = 0,
 
     fn init(arena: std.mem.Allocator, text: []const u8) !CodeSpans {
         var spans: CodeSpans = .{};
@@ -176,14 +179,31 @@ const CodeSpans = struct {
         return spans;
     }
     /// The end of the run that closes the span opened at `start`, if any.
-    /// Openers come in text order, so each length's cursor only moves on.
-    fn close(spans: *CodeSpans, start: usize, len: usize) ?usize {
+    /// Openers come in text order, so each length's cursor and the block's
+    /// end only move on.
+    fn close(spans: *CodeSpans, text: []const u8, start: usize, len: usize) ?usize {
         const entry = spans.runs.getPtr(len) orelse return null;
         while (entry.next < entry.starts.items.len and entry.starts.items[entry.next] <= start) entry.next += 1;
         if (entry.next == entry.starts.items.len) return null;
-        return entry.starts.items[entry.next] + len;
+        const closer = entry.starts.items[entry.next];
+        if (!nestedFence(text, start, len)) {
+            if (start >= spans.block_end) spans.block_end = references.blockEnd(text, start);
+            if (closer >= spans.block_end) return null;
+        }
+        return closer + len;
     }
 };
+/// Whether the run at `start` opens a fence inside a list item or a block
+/// quote: only their marks stand before it on its line, and no backtick after
+/// it. Its code holds blank lines, and the next run as long closes it.
+fn nestedFence(text: []const u8, start: usize, len: usize) bool {
+    if (len < 3) return false;
+    var i = start;
+    while (i > 0 and std.mem.findScalar(u8, " \t>-*+.)0123456789", text[i - 1]) != null) i -= 1;
+    if (i > 0 and text[i - 1] != '\n') return false;
+    const line_end = std.mem.findScalarPos(u8, text, start, '\n') orelse text.len;
+    return references.Fence.opens(text[start..line_end]) != null;
+}
 /// A destination's backslash escapes, then its `%XX` bytes, as GitHub and
 /// editors write a space (`my%20file.md`). Any other `%` stays as written.
 fn unescape(arena: std.mem.Allocator, name: []const u8) ![]const u8 {
