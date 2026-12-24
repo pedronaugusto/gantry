@@ -220,8 +220,11 @@ pub fn check(arena: std.mem.Allocator, g: anytype, rule: engine.DependencyRule, 
     const ignore = try globs.list(.token, rule.ignore);
     const paths = g.paths();
     const deps = g.dependencies();
-    var unread: std.StringHashMapUnmanaged(void) = .empty;
-    for (g.unread()) |path| try unread.put(arena, path, {});
+    // Manifests the scan could not read, or could not parse. Each governs its
+    // directory still, and what it declares is unknown.
+    var unknown: std.StringHashMapUnmanaged(void) = .empty;
+    for (g.unread()) |path| try unknown.put(arena, path, {});
+    for (g.invalid()) |file| if (file.phase == .manifests) try unknown.put(arena, file.path, {});
     // Manifests by ecosystem and directory, each with its declarations:
     // `deps` is sorted by manifest, so a manifest's are one run.
     var governing: std.HashMapUnmanaged(Key, std.ArrayList([]const u8), struct {
@@ -234,7 +237,6 @@ pub fn check(arena: std.mem.Allocator, g: anytype, rule: engine.DependencyRule, 
         }
     }, std.hash_map.default_max_load_percentage) = .empty;
     for (paths) |path| {
-        if (unread.contains(path)) continue;
         for (std.enums.values(Ecosystem)) |e| if (e.manifest(p.base(path))) {
             const entry = try governing.getOrPut(arena, .{ e, p.dir(path) });
             if (!entry.found_existing) entry.value_ptr.* = .empty;
@@ -293,7 +295,10 @@ pub fn check(arena: std.mem.Allocator, g: anytype, rule: engine.DependencyRule, 
             if (longest) |i| used[i] = true;
         }
         if (found or ref.resolved or !rule.undeclared or ignored(ignore, package) or (alias != null and ignored(ignore, alias.?))) continue;
-        if (itself(e, &packages, manifests, package, alias)) continue;
+        const known = for (manifests) |manifest| {
+            if (unknown.contains(manifest)) break false;
+        } else true;
+        if (!known or itself(e, &packages, manifests, package, alias)) continue;
         // Once per file and package: a `from` import spells several names.
         const key = try arena.print("{s}\x00{s}", .{ ref.from, package });
         if ((try reported.getOrPut(arena, key)).found_existing) continue;

@@ -183,13 +183,19 @@ test "a dependency rule needs the manifests a scan read" {
     } }).scan(a, .{ .manifests = false });
     defer graph.deinit();
     try std.testing.expectError(error.UnscannedManifests, graph.check(a, .{ .dependencies = &.{.{ .name = "deps" }} }));
-    // A manifest the reader could not read governs nothing.
-    var unread = try (f.Fixture{ .items = &.{
-        .{ .path = "package.json", .text = null },
-        .{ .path = "a.ts", .text = "import x from 'lodash';" },
-    } }).scan(a, .{});
-    defer unread.deinit();
-    try expectFindings(&unread, .{ .name = "deps" }, &.{}, &.{});
+    // What a manifest that could not be read or does not parse declares is
+    // unknown, and the one above it does not answer for the files it governs.
+    for ([_]?[]const u8{ null, "{" }) |text| {
+        var unknown = try (f.Fixture{ .items = &.{
+            .{ .path = "package.json", .text = "{\"dependencies\":{\"lodash\":\"1\"}}" },
+            .{ .path = "a.ts", .text = "import y from 'left-pad';" },
+            .{ .path = "in/package.json", .text = text },
+            .{ .path = "in/a.ts", .text = "import x from 'lodash'; import y from 'react';" },
+        } }).scan(a, .{});
+        defer unknown.deinit();
+        try eq(1, unknown.unread().len + unknown.invalid().len);
+        try expectFindings(&unknown, .{ .name = "deps" }, &.{"left-pad"}, &.{"lodash"});
+    }
 }
 
 test "an import that resolves to a selected file still uses its declaration" {

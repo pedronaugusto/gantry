@@ -288,6 +288,8 @@ for manifests that govern a source file the rule covers. A Go `indirect` require
 Nimble's `nim` and a Gradle or Maven workspace project are never unused. An import whose
 package goes by another name, such as Python's `yaml` from `PyYAML` or Java's
 `com.google.common` from Guava, needs a `names` entry; `ignore` takes package names.
+A manifest in `graph.unread()` or `graph.invalid()` still governs its files, and what it
+declares is unknown: the rule reports none of their imports.
 The graph must be scanned with manifests (`error.UnscannedManifests` otherwise).
 
 A reachable rule names entry files by pattern and reports every file matching `files`

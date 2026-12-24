@@ -33,6 +33,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A backtick in Markdown opens a code span only when it is closed in the same block, as CommonMark has it. One stray backtick paired with one in a later paragraph, and the links between them, or to the end of the file, were not read.
 - An inline Markdown link whose destination never closes (`[a](x(y`, `[a](<b`) is no link, as CommonMark has it. It hid every link after it.
 - `[[1]](notes.md)` in Markdown, a link whose text is in brackets, is a link to `notes.md`. It was read as a wiki link to `1`.
+- A dependency rule reports nothing against a manifest that does not parse, which `graph.invalid()` names: every import it governs was `undeclared`. Neither it nor one the reader gave no bytes for (`graph.unread()`) hands its files to a manifest in a folder above, which declares nothing for them.
 
 ## [0.5.3] - 2026-12-23
 
