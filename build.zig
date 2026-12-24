@@ -66,7 +66,7 @@ pub fn dev(b: *std.Build, tools: type) void {
     fixtures.root_module.addImport("shakedown", shakedown);
     tools.preflight.addCi(b, p, .{
         .tests = test_step,
-        // The release tier fuzzes the properties and runs the suite under
+        // The nightly tier fuzzes the properties and runs the suite under
         // ThreadSanitizer.
         .hardened = .{ .fuzz_step = "test", .tsan_step = "test" },
         .bench = .{

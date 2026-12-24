@@ -65,7 +65,7 @@ without host paths or generated anonymous-struct numbers.
 declarations the root names directly: no concern has a dependency a user should
 not fetch, and Zig compiles only what a program uses, so separate modules would
 buy nothing but a second path to the same declaration. The source layers inside
-it are what `ci/layers.zig` enforces, with aegis and sweep below.
+it are what `ci/layers.zig` enforces, with aegis, sweep and xenoglyph below.
 
 ## Raw-site decisions
 
@@ -93,7 +93,7 @@ it are what `ci/layers.zig` enforces, with aegis and sweep below.
 
 `ci/preflight.json` lists all Zig source roots through `glint_paths`, including
 benchmarks, examples and CI programs, and sets the package's amendments in its
-`glint` object: A004 and Z026 gate. A004 holds the adopted ID, count and
+`glint` object: P003, A001, A004 and Z026 gate. A004 holds the adopted ID, count and
 checked-integer domains; there are no test or benchmark exclusions. A site
 glint cannot resolve is not a pass, so a raw extraction a gating rule cannot
 see through is written as the domain's own operation (`compare`, `add`,

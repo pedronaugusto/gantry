@@ -1,6 +1,6 @@
 //! Properties that hold for any bytes, checked by shakedown's `check` for every
-//! lexer and every manifest and config reader. `zig build test` runs each over
-//! its examples and then seeded cases; `zig build test --fuzz` searches. Dependency rules
+//! lexer and every manifest and config reader. `bay test` runs each over
+//! its examples and then seeded cases; `bay test --fuzz` searches. Dependency rules
 //! run over every manifest graph, and import spellings give package names.
 //!
 //! For each input: nothing panics or leaks, a scan fails only with an error a

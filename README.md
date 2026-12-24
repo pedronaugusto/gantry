@@ -83,7 +83,8 @@ return gantry.scan(gpa, io, paths, Files{}, Files.read, .{ .diagnostics = &diagn
 
 See [design invariants](docs/design.md) for storage and indexing contracts.
 
-The library uses `std` and the `sweep` runtime dependency for glob matching.
+The library uses `std` and three runtime dependencies: sweep for glob matching, aegis for
+its domain types and file reads, and xenoglyph for the case folding of Markdown labels.
 Every public function returns a named error set. A call
 that can block takes an `std.Io`: `scan` passes its `io` to the reader, and `walk` lists
 a directory with it; nothing gantry returns keeps one. Scan scratch storage is released
@@ -362,10 +363,10 @@ codes. JSON writes a byte that is not UTF-8 as U+FFFD; SARIF URIs percent-encode
 every byte outside the unreserved set and `/`.
 
 `gantry` is one build module. `gantry.rules`, `gantry.manifests`, `gantry.path`,
-`gantry.report` and `gantry.frontend` are namespaces of it, and graphs, analysis, scans
-and import recovery are named on the root.
-Runtime dependencies are commit-pinned aegis and sweep; CI and test dependencies
-remain lazy.
+`gantry.report`, `gantry.frontend` and `gantry.zig_build` are namespaces of it, and graphs,
+analysis, scans and import recovery are named on the root.
+The runtime dependencies are pinned by commit. The test and CI ones are in lists of
+`build.zig.zon` that Zig passes over, so a project that depends on gantry fetches none.
 
 ## Scope
 
@@ -404,21 +405,21 @@ against the draft-04 keywords the 2.1.0 schema in `ci/sarif-schema-2.1.0.json` u
 except `pattern`, which fails the check if a document reaches it. No tool outside Zig
 is installed.
 
-[CI](.github/workflows/ci.yml) runs the source checks and the tests and example in Debug
-on `ubuntu-latest` for every change it is asked to check, and compiles them for macOS,
-Windows and the cross targets below. A candidate for main also runs them in Debug on
-`macos-latest` and `windows-latest`. Before a release, the tests and example run in
-Debug and ReleaseSafe on all three hosts and in ReleaseFast on Ubuntu; ReleaseSmall
-compiles them and the library. `bay check-consumer` builds a project that depends on
-gantry with nothing fetched. The release tier also runs the hardened profile: `bay
-hardened` (the suite with safety on and `std.testing.allocator` on shakedown's
-quarantine), `bay hardened-fuzz` (the properties under Zig's fuzzer) and, on x86_64
-or aarch64 Linux, `bay hardened-tsan` (the suite under ThreadSanitizer).
+[CI](.github/workflows/ci.yml) runs the source checks, and the tests and example in Debug
+on Ubuntu, macOS and Windows, for every change of code before it reaches main. `bay check-consumer`
+builds a project that depends on gantry with nothing fetched.
 
-Compile-only jobs use the default `zig build` for `x86_64-linux-gnu`,
-`aarch64-linux-gnu`, `x86_64-linux-musl`, `x86_64-windows-gnu`, `x86_64-windows-msvc`,
-`aarch64-windows-gnu`, `x86_64-macos`, `aarch64-macos`, `x86_64-freebsd` and
-`x86_64-netbsd`.
+Before a release the tests also run in ReleaseSafe on the three hosts, in ReleaseFast on
+Ubuntu, and there as `bay hardened`: safety on and `std.testing.allocator` on shakedown's
+quarantine. Everything is compiled for `x86_64-linux-gnu`, `aarch64-linux-gnu`,
+`x86_64-linux-musl`, `x86_64-windows-gnu`, `x86_64-windows-msvc`, `aarch64-windows-gnu`,
+`x86_64-macos`, `aarch64-macos`, `x86_64-freebsd` and `x86_64-netbsd`, and linked for the
+Windows and macOS ones.
+
+Each night the release's tests run again, and the suite runs on ARM Linux and Windows,
+against musl and MSVC, on riscv64 Linux under QEMU, on FreeBSD, and under ThreadSanitizer
+(`bay hardened-tsan`); `bay hardened-fuzz` and a longer job run the properties under Zig's
+fuzzer.
 
 `bay bench` builds the benchmarks from `bench/` in ReleaseFast under
 `zig-out/bench` and runs them one after another: `scan` writes a six-language tree and
