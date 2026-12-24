@@ -9,6 +9,8 @@ pub fn normalize(gpa: std.mem.Allocator, raw: []const u8) Error![]const u8 {
     const out = try gpa.dupe(u8, raw);
     errdefer gpa.free(out);
     const len = try fold(out);
+    // `./C:/x` spells a drive once it is folded.
+    if (drive(out[0..len])) return error.InvalidPath;
     return if (len == out.len) out else try gpa.realloc(out, len);
 }
 /// Resolves `raw`'s empty, `.` and `..` parts in place and gives the length
@@ -38,8 +40,11 @@ fn fold(raw: []u8) error{InvalidPath}!usize {
 /// Whether `normalize` takes these bytes, before traversal is resolved.
 pub fn valid(raw: []const u8) bool {
     if (raw.len > 0 and (raw[0] == '/' or raw[0] == '\\')) return false;
-    if (raw.len >= 2 and std.ascii.isAlphabetic(raw[0]) and raw[1] == ':') return false;
+    if (drive(raw)) return false;
     return std.mem.findScalar(u8, raw, '\\') == null and std.mem.findScalar(u8, raw, 0) == null;
+}
+fn drive(p: []const u8) bool {
+    return p.len >= 2 and std.ascii.isAlphabetic(p[0]) and p[1] == ':';
 }
 pub fn dir(p: []const u8) []const u8 {
     return if (std.mem.findScalarLast(u8, p, '/')) |i| p[0..i] else "";

@@ -227,7 +227,7 @@ test "path normalization stays inside root and input aliases coalesce" {
     const norm = try g.path.normalize(a, "src/../lib/./x.zig");
     defer a.free(norm);
     try std.testing.expectEqualStrings("lib/x.zig", norm);
-    for ([_][]const u8{ "../x", "/x", "C:/x", "c:x", "a\\b", "a/../../x" }) |p| try std.testing.expectError(error.InvalidPath, g.Graph.init(a, &.{p}));
+    for ([_][]const u8{ "../x", "/x", "C:/x", "c:x", "a\\b", "a/../../x", "./C:/x", "a/../C:/x", "//C:x" }) |p| try std.testing.expectError(error.InvalidPath, g.Graph.init(a, &.{p}));
     // A colon past a drive's place is a byte of the name.
     var colons = try g.scan(a, std.testing.io, &.{ "docs/a:b.md", "ab:c", "a.zig" }, f.Fixture{ .items = &.{
         .{ .path = "docs/a:b.md", .text = "" },
