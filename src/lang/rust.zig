@@ -300,7 +300,8 @@ const Names = struct {
                     const inline_body = i + 2 < ts.len and ts[i + 2].is("{");
                     try declared.put(arena, try scoped(arena, self.room, scope.name, name), if (inline_body) .here else if (pathAttribute(ts, i)) .path_attribute else .file);
                     if (i + 2 < ts.len and ts[i + 2].is("{")) pending = try nested(arena, self.room, scope.name, name);
-                } else if (keyword(ts[i], "use")) {
+                } else if (keyword(ts[i], "use") and !(i + 1 < ts.len and ts[i + 1].is("<"))) {
+                    // A type's `use<'a, T>` is no declaration.
                     const start = i + 1;
                     while (i < ts.len and !ts[i].is(";")) : (i += 1) if (ts[i].kind == .word) try all.put(arena, ts[i].text, {});
                     if (scope.module) try bindings(arena, self.room, scope.name, ts[start..i], &bound);

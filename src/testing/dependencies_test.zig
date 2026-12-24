@@ -103,6 +103,15 @@ test "a Rust use path through a name another use binds names no crate" {
     try expectFindings(&graph, .{ .name = "deps" }, &.{ "serde", "anyhow", "io", "fmt" }, &.{});
 }
 
+test "a Rust type's use<> brings in no names" {
+    var graph = try (f.Fixture{ .items = &.{
+        .{ .path = "Cargo.toml", .text = "[package]\nname = \"p\"\n" },
+        .{ .path = "src/lib.rs", .text = "fn f<'a>(x: &'a u8) -> impl Sized + use<'a> { rand::random(); x }" },
+    } }).scan(a, .{});
+    defer graph.deinit();
+    try expectFindings(&graph, .{ .name = "deps" }, &.{"rand"}, &.{});
+}
+
 test "a Rust module declaration names a file of its crate, never a package of the same name" {
     var graph = try (f.Fixture{ .items = &.{
         .{ .path = "Cargo.toml", .text = "[dependencies]\nlog = \"1\"\n" },
