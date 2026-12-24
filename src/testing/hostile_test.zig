@@ -20,6 +20,8 @@ const cases = [_]Case{
     .{ .path = "a.c", .unit = "#include \"" },
     .{ .path = "a.zig", .unit = "@import(" },
     .{ .path = "a.zig", .unit = "x = @import(\"y\") " },
+    .{ .path = "a.zig", .head = "const b = @import(\"b.zig\"); const a = struct {", .unit = "a:u8,", .tail = "};" },
+    .{ .path = "a.zig", .head = "const b = @import(\"b.zig\"); const a = 0; const c = struct {", .unit = "a:[a:0]u8,", .tail = "};" },
     .{ .path = "a.ts", .unit = "import(" },
     .{ .path = "a.ts", .unit = "require(" },
     .{ .path = "a.ts", .unit = "import {" },

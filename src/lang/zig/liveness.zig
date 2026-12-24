@@ -361,6 +361,10 @@ pub const Words = struct {
     /// The member and test range at or after the last word seen.
     at: usize = 0,
     in: usize = 0,
+    /// The brackets open at token `bracketed`, innermost last. They are
+    /// followed only as far as a word asks.
+    open: std.ArrayList(u32) = .empty,
+    bracketed: usize = 0,
 
     pub fn init(arena: std.mem.Allocator, ts: []const Token, shape: Shape, slots: []u32) std.mem.Allocator.Error!Words {
         const members = try rootMembers(arena, ts, shape.partner);
@@ -382,7 +386,7 @@ pub const Words = struct {
     pub inline fn see(self: *Words, comptime capacity: usize, i: usize) std.mem.Allocator.Error!void {
         const target = self.names.find(capacity, self.ts[i].text()) orelse return;
         if (self.live[target]) return;
-        if (!reference(self.ts, i, &self.names)) return;
+        if (!try self.reference(i)) return;
         while (self.members[self.at].last < i) self.at += 1;
         while (self.in < self.tests.len and self.tests[self.in].last < i) self.in += 1;
         if (self.in < self.tests.len and self.tests[self.in].first <= i) {
@@ -395,6 +399,53 @@ pub const Words = struct {
             self.named_by[target] = @intCast(self.at);
             try self.refs.append(self.arena, .{ .from = @intCast(self.at), .to = target });
         }
+    }
+    fn reference(self: *Words, i: usize) std.mem.Allocator.Error!bool {
+        const ts = self.ts;
+        const names = &self.names;
+        if (ts[i].kind() == .string) return i >= 2 and ts[i - 1].is(",") and i + 1 < ts.len and ts[i + 1].is(")") and fieldOfThis(ts, i - 2, names);
+        const next_colon = i + 1 < ts.len and ts[i + 1].is(":");
+        if (i == 0) return !next_colon;
+        const prev = ts[i - 1];
+        // `.name` after an operand is a member of something else unless called,
+        // or of `@This()`; `..name` is a range bound.
+        if (prev.is(".") and !(i >= 2 and ts[i - 2].is("."))) {
+            if (i + 1 < ts.len and ts[i + 1].is("(")) return true;
+            if (i < 2) return true;
+            if (operand(ts, i - 2)) return containerThis(ts, i - 2, names);
+            // A decl or enum literal, unless it names a field it initialises:
+            // `.{ .name = x }`.
+            const field = (ts[i - 2].is("{") or ts[i - 2].is(",")) and i + 2 < ts.len and ts[i + 1].is("=") and !(ts[i + 2].is("=") or ts[i + 2].is(">"));
+            return !field;
+        }
+        // The label of `break :name` or `continue :name`.
+        if (prev.is(":") and i >= 2 and (ts[i - 2].is("break") or ts[i - 2].is("continue"))) return false;
+        // A field, parameter or label name, but not the length or the bound a sentinel follows:
+        // `[n:0]`, `[16 + n:0]`, `[a..n :0]`.
+        return !next_colon or try self.inBrackets(i);
+    }
+    /// Whether the innermost bracket open at token `i` is a `[`. Words ask in
+    /// order, so each token is passed once however many ask.
+    fn inBrackets(self: *Words, i: usize) std.mem.Allocator.Error!bool {
+        // The most a short stream can hold, taken once from its fixed workspace.
+        if (self.open.capacity == 0) try self.open.ensureTotalCapacityPrecise(self.arena, @min(self.ts.len, 128));
+        while (self.bracketed < i) : (self.bracketed += 1) {
+            const t = self.ts[self.bracketed];
+            if (opener(t)) try self.open.append(self.arena, @intCast(self.bracketed));
+            // A closer ends its partner and all that is unclosed inside it; a
+            // stray one is its own partner.
+            if (closer(t)) while (self.open.last()) |last| {
+                if (last < t.partner()) break;
+                _ = self.open.pop();
+            };
+            // No statement or declaration ends inside a `[`.
+            if (t.is(";")) while (self.open.last()) |last| {
+                if (!self.ts[last].is("[")) break;
+                _ = self.open.pop();
+            };
+        }
+        const last = self.open.last() orelse return false;
+        return self.ts[last].is("[");
     }
     /// After every word: marks `test` each spec whose token only a test
     /// build analyses, and `dead` each one no build analyses. A dead import
@@ -459,44 +510,6 @@ pub const Words = struct {
         return out;
     }
 };
-fn reference(ts: []const Token, i: usize, names: *const Names) bool {
-    if (ts[i].kind() == .string) return i >= 2 and ts[i - 1].is(",") and i + 1 < ts.len and ts[i + 1].is(")") and fieldOfThis(ts, i - 2, names);
-    const next_colon = i + 1 < ts.len and ts[i + 1].is(":");
-    if (i == 0) return !next_colon;
-    const prev = ts[i - 1];
-    // `.name` after an operand is a member of something else unless called,
-    // or of `@This()`; `..name` is a range bound.
-    if (prev.is(".") and !(i >= 2 and ts[i - 2].is("."))) {
-        if (i + 1 < ts.len and ts[i + 1].is("(")) return true;
-        if (i < 2) return true;
-        if (operand(ts, i - 2)) return containerThis(ts, i - 2, names);
-        // A decl or enum literal, unless it names a field it initialises:
-        // `.{ .name = x }`.
-        const field = (ts[i - 2].is("{") or ts[i - 2].is(",")) and i + 2 < ts.len and ts[i + 1].is("=") and !(ts[i + 2].is("=") or ts[i + 2].is(">"));
-        return !field;
-    }
-    // The label of `break :name` or `continue :name`.
-    if (prev.is(":") and i >= 2 and (ts[i - 2].is("break") or ts[i - 2].is("continue"))) return false;
-    // A field, parameter or label name, but not the length or the bound a sentinel follows:
-    // `[n:0]`, `[16 + n:0]`, `[a..n :0]`.
-    return !next_colon or inBrackets(ts, i);
-}
-
-/// Whether the innermost bracket open at token `i` is a `[`.
-fn inBrackets(ts: []const Token, i: usize) bool {
-    var k = i;
-    while (k > 0) {
-        k -= 1;
-        const t = ts[k];
-        // No statement or declaration ends inside a `[`.
-        if (t.is(";")) return false;
-        if (opener(t)) return t.is("[");
-        // Past what a closer closes; a stray one is its own partner.
-        if (closer(t)) k = t.partner();
-    }
-    return false;
-}
-
 /// Whether the expression ending at `k` is `@This()` or a name bound to it.
 fn containerThis(ts: []const Token, k: usize, names: *const Names) bool {
     const owner = ts[k];
