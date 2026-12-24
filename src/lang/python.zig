@@ -149,7 +149,7 @@ fn loaded(arena: std.mem.Allocator, args: []const l.Token, importlib: bool) !?[]
 /// `name.TYPE_CHECKING` included, as import-linter's
 /// `exclude_type_checking_imports` reads them: from the `if` to the first
 /// later line indented no deeper, which ends it (an `else` or `elif` too).
-/// Nested blocks stay inside.
+/// Nested blocks stay inside. The ranges are in order and never overlap.
 const Range = struct { start: usize, end: usize };
 fn typeChecking(arena: std.mem.Allocator, source: []const u8, ts: []const l.Token) ![]const Range {
     var ranges: std.ArrayList(Range) = .empty;
@@ -184,8 +184,12 @@ fn checkingTest(rest: []const l.Token) bool {
     return rest.len >= 4 and rest[0].kind == .word and rest[1].is(".") and rest[2].is("TYPE_CHECKING") and rest[3].is(":");
 }
 fn inside(ranges: []const Range, offset: usize) bool {
-    for (ranges) |range| if (offset >= range.start and offset < range.end) return true;
-    return false;
+    const next = std.sort.partitionPoint(Range, ranges, offset, struct {
+        fn before(at: usize, range: Range) bool {
+            return range.end <= at;
+        }
+    }.before);
+    return next < ranges.len and ranges[next].start <= offset;
 }
 
 const p = @import("../path.zig");

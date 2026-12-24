@@ -8,6 +8,41 @@ const python = @import("../python.zig");
 const Frontend = @import("../../frontend.zig").Frontend;
 const Spec = types_module.Spec;
 const Export = struct { name: []const u8, base: Spec, child: Spec };
+/// A file's `from` statements by their offset: the module each names, and what
+/// it takes from it by name. Looked up once a name, whatever the file repeats.
+const Statements = struct {
+    bases: std.AutoHashMapUnmanaged(usize, Spec) = .empty,
+    children: std.HashMapUnmanaged(Child, Spec, Child.Context, std.hash_map.default_max_load_percentage) = .empty,
+
+    const Child = struct {
+        offset: usize,
+        name: []const u8,
+
+        const Context = struct {
+            pub fn hash(_: Context, child: Child) u64 {
+                return std.hash.Wyhash.hash(child.offset, child.name);
+            }
+            pub fn eql(_: Context, x: Child, y: Child) bool {
+                return x.offset == y.offset and std.mem.eql(u8, x.name, y.name);
+            }
+        };
+    };
+    fn of(arena: std.mem.Allocator, specs: []const Spec) !Statements {
+        var statements: Statements = .{};
+        for (specs) |spec| {
+            if (spec.python_base) {
+                const base = try statements.bases.getOrPut(arena, spec.offset);
+                if (!base.found_existing) base.value_ptr.* = spec;
+                continue;
+            }
+            const dot = std.mem.findScalarLast(u8, spec.name, '.');
+            // A name the statement repeats is one module.
+            const child = try statements.children.getOrPut(arena, .{ .offset = spec.offset, .name = if (dot) |at| spec.name[at + 1 ..] else spec.name });
+            if (!child.found_existing) child.value_ptr.* = spec;
+        }
+        return statements;
+    }
+};
 fn top(text: []const u8, offset: usize) bool {
     return offset == 0 or text[offset - 1] == '\n';
 }
@@ -15,10 +50,13 @@ fn targets(arena: std.mem.Allocator, source: []const u8, from: []const u8, ctx: 
     // No literal export list is possible without this spelling. Imports still
     // use the same recovered tokens regardless of whether exports are present.
     if (std.mem.find(u8, source, "__all__") == null) return &.{};
+    const statements: Statements = try .of(arena, specs);
     var names: std.ArrayList([]const u8) = .empty;
     var exports: std.ArrayList(Export) = .empty;
     var literal = false;
-    for (ts, 0..) |token, i| {
+    var i: usize = 0;
+    while (i < ts.len) : (i += 1) {
+        const token = ts[i];
         if (!top(source, token.offset)) continue;
         if (token.is("__all__")) {
             names.clearRetainingCapacity();
@@ -36,14 +74,12 @@ fn targets(arena: std.mem.Allocator, source: []const u8, from: []const u8, ctx: 
                 } else if (!string_expected and ts[j].is(",")) string_expected = true else valid = false;
             }
             literal = valid and j < ts.len and (j + 1 == ts.len or ts[j + 1].kind == .newline);
+            // What the brackets hold is read once, closed or not.
+            i = j;
+            continue;
         }
         if (!token.is("from")) continue;
-        var base: ?Spec = null;
-        for (specs) |spec| if (spec.offset == token.offset and spec.python_base) {
-            base = spec;
-            break;
-        };
-        if (base == null) continue;
+        const base = statements.bases.get(token.offset) orelse continue;
         var j = i + 1;
         while (j < ts.len and !ts[j].is("import") and ts[j].kind != .newline) : (j += 1) {}
         j += 1;
@@ -70,23 +106,17 @@ fn targets(arena: std.mem.Allocator, source: []const u8, from: []const u8, ctx: 
                 bound = ts[j + 2].text;
                 j += 2;
             }
-            for (specs) |spec| if (spec.offset == token.offset and !spec.python_base) {
-                const last = std.mem.findScalarLast(u8, spec.name, '.') orelse 0;
-                if (!std.mem.eql(u8, spec.name[last + 1 ..], child_name)) continue;
-                // A name the statement repeats is one module.
-                try exports.append(arena, .{ .name = bound, .base = base.?, .child = spec });
-                break;
-            };
+            if (statements.children.get(.{ .offset = token.offset, .name = child_name })) |child| {
+                try exports.append(arena, .{ .name = bound, .base = base, .child = child });
+            }
         }
     }
     if (!literal) return &.{};
+    var exposed: std.StringHashMapUnmanaged(void) = .empty;
+    for (names.items) |name| try exposed.put(arena, name, {});
     var out: std.ArrayList([]const u8) = .empty;
     for (exports.items) |exported| {
-        var exposed = false;
-        for (names.items) |name| if (std.mem.eql(u8, name, exported.name)) {
-            exposed = true;
-        };
-        if (!exposed) continue;
+        if (!exposed.contains(exported.name)) continue;
         const child = try ctx.targets(from, .python, exported.child);
         const resolved = if (child.len > 0) child else try ctx.targets(from, .python, exported.base);
         if (resolved.len > 0) try out.append(arena, try arena.dupe(u8, resolved[0]));
