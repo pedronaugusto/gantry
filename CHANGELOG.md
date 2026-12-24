@@ -23,11 +23,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `Reference.form`: how the source spells a reference, a `gantry.frontend.Form`, such as a Rust `mod`, a `use` path or a crate's name.
 - `Dependency.Scope.depends`: whether the package depends on what is declared so, false for `override` and `workspace`.
 - `Token.parts`: a recorded code sequence's tokens, each a slice of its `text`.
+- `gantry.zig_build.NotificationError`: what `zig_build.notification` fails with, whose errors were not named before.
 
 ### Changed
 
 - A `build.zig.zon` is read as Zig reads one, from its syntax tree. A field gantry does not read is held to its syntax
   alone: a call, a sum, an undefined escape or a name given twice there is accepted, where it made the manifest invalid.
+- `gantry.zig_build.modules`, `packagePath` and `named` fail with `std.mem.Allocator.Error` alone, and `notification` with `NotificationError`, which has no `EndOfStream`: output cut short is `TruncatedProtocolFrame`. A switch over their errors drops the prongs for others.
 
 ### Fixed
 

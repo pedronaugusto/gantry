@@ -15,11 +15,26 @@ pub const configuration = @import("build/configuration.zig");
 pub const load = configuration.load;
 pub const LoadError = configuration.LoadError;
 
+/// What `notification` fails with: a build that did not configure, output that is not this Zig's
+/// build protocol, the reader's own failure, or memory.
+pub const NotificationError = error{
+    BuildConfigurationFailed,
+    MalformedBuildHandshake,
+    MalformedConfigurationPath,
+    MissingBuildConfiguration,
+    ProtocolFrameTooLong,
+    TruncatedProtocolFrame,
+    UnexpectedBuildProtocolMessage,
+    UnsupportedBuildProtocol,
+    ReadFailed,
+    OutOfMemory,
+};
+
 /// The path of the configuration a build's protocol output names: a handshake of this Zig's
 /// build protocol, then one configuration message. Every frame is bounded, and read into memory
 /// here or on `a`, so `reader` needs no buffer of its own. A build that failed to configure is
 /// `error.BuildConfigurationFailed` as soon as it says so, the errors it sends left unread.
-pub fn notification(a: std.mem.Allocator, reader: *Io.Reader) ![]const u8 {
+pub fn notification(a: std.mem.Allocator, reader: *Io.Reader) NotificationError![]const u8 {
     var handshake = false;
     var path: ?[]const u8 = null;
     errdefer if (path) |held| a.free(held);
@@ -30,7 +45,10 @@ pub fn notification(a: std.mem.Allocator, reader: *Io.Reader) ![]const u8 {
         if (got == 0) break;
         if (got < bytes.len) return error.TruncatedProtocolFrame;
         var fields: Io.Reader = .fixed(&bytes);
-        const header = try fields.takeStruct(std.zig.Server.Message.Header, .little);
+        const header = fields.takeStruct(std.zig.Server.Message.Header, .little) catch |err| switch (err) {
+            error.EndOfStream => return error.TruncatedProtocolFrame,
+            else => |e| return e,
+        };
         frames += 1;
         if (frames > 64 or header.bytes_len > 8 * 1024 * 1024) return error.ProtocolFrameTooLong;
         switch (header.tag) {
@@ -38,7 +56,7 @@ pub fn notification(a: std.mem.Allocator, reader: *Io.Reader) ![]const u8 {
                 if (handshake or path != null or header.bytes_len != @sizeOf(std.zig.Server.Message.Handshake)) return error.MalformedBuildHandshake;
                 const hello = reader.takeStruct(std.zig.Server.Message.Handshake, .little) catch |err| switch (err) {
                     error.EndOfStream => return error.TruncatedProtocolFrame,
-                    else => return err,
+                    else => |e| return e,
                 };
                 if (hello.version != std.zig.Server.build_system_version) return error.UnsupportedBuildProtocol;
                 if (hello.flags.unused != 0) return error.UnsupportedBuildProtocol;
@@ -48,7 +66,7 @@ pub fn notification(a: std.mem.Allocator, reader: *Io.Reader) ![]const u8 {
                 if (!handshake or path != null or header.bytes_len == 0 or header.bytes_len > 32768) return error.MalformedConfigurationPath;
                 const named_path = reader.readAllocAll(a, header.bytes_len) catch |err| switch (err) {
                     error.EndOfStream => return error.TruncatedProtocolFrame,
-                    else => return err,
+                    else => |e| return e,
                 };
                 path = named_path;
                 if (std.mem.findScalar(u8, named_path, 0) != null) return error.MalformedConfigurationPath;
@@ -92,7 +110,7 @@ pub const ModulesOptions = struct {
 /// The configured modules, as a reader resolves a name an import leads by: each module a
 /// compile step reaches, its root file where the build names one (generated roots are not on
 /// disk) and what each of its import names leads to.
-pub fn modules(a: std.mem.Allocator, c: *const C, options: ModulesOptions) ![]const Module {
+pub fn modules(a: std.mem.Allocator, c: *const C, options: ModulesOptions) std.mem.Allocator.Error![]const Module {
     var indices: std.array_hash_map.Auto(C.Module.Index, void) = .empty;
     var pending: std.ArrayList(C.Module.Index) = .empty;
     // A test's own runner (`test_runner`), which Zig compiles with the bindings of the test's
@@ -149,16 +167,17 @@ pub fn modules(a: std.mem.Allocator, c: *const C, options: ModulesOptions) ![]co
 /// is the run's (an artifact's, a file's, a directory's: the step writes it only as it runs), so
 /// its value is `undefined` here; its name and type are the configuration's, and they are what a
 /// reader reads of it.
-fn optionsOf(a: std.mem.Allocator, c: *const C, index: C.LazyPath.OptionalIndex) !?[]const u8 {
+fn optionsOf(a: std.mem.Allocator, c: *const C, index: C.LazyPath.OptionalIndex) std.mem.Allocator.Error!?[]const u8 {
     const path = (index.unwrap() orelse return null).get(c);
     if (path != .generated or path.generated.flags.up != 0) return null;
     for (c.steps) |step| {
         const options = step.extended.cast(c, C.Step.Options) orelse continue;
         if (options.generated_file != path.generated.index) continue;
         var text: Io.Writer.Allocating = .init(a);
-        try text.writer.writeAll(options.contents.slice(c));
+        // The writer's one failure is memory.
+        text.writer.writeAll(options.contents.slice(c)) catch return error.OutOfMemory;
         for ([_][]const C.Step.Options.NamedPath{ options.files.slice, options.directories.slice, options.untracked_paths.slice }) |paths| for (paths) |each| {
-            try text.writer.print("pub const {f}: []const u8 = undefined;\n", .{std.zig.fmtId(each.name.slice(c))});
+            text.writer.print("pub const {f}: []const u8 = undefined;\n", .{std.zig.fmtId(each.name.slice(c))}) catch return error.OutOfMemory;
         };
         return text.written();
     }
@@ -243,7 +262,7 @@ fn rootPath(a: std.mem.Allocator, c: *const C, checked: C.Package.Index, index: 
 /// package is the checked one reached again (a build that depends on its own package twice,
 /// as a benchmark built in another mode does, has two packages at one directory), else
 /// where the package is.
-pub fn packagePath(a: std.mem.Allocator, checked_root: []const u8, root: []const u8, sub_path: []const u8) ![]const u8 {
+pub fn packagePath(a: std.mem.Allocator, checked_root: []const u8, root: []const u8, sub_path: []const u8) std.mem.Allocator.Error![]const u8 {
     const own = try Io.Dir.path.resolveAlloc(a, &.{checked_root});
     const other = try Io.Dir.path.resolveAlloc(a, &.{root});
     if (std.mem.eql(u8, own, other)) return try named(a, sub_path);
@@ -253,7 +272,7 @@ pub fn packagePath(a: std.mem.Allocator, checked_root: []const u8, root: []const
 /// A path of the configured build with `/` on every host, on `a`. Zig's build keeps a module's
 /// paths with `\` on Windows (`std.Build.Graph.dupePath`), so a Windows configuration hands them
 /// over so.
-pub fn named(a: std.mem.Allocator, path: []const u8) ![]const u8 {
+pub fn named(a: std.mem.Allocator, path: []const u8) std.mem.Allocator.Error![]const u8 {
     const name = try a.dupe(u8, path);
     if (builtin.target.os.tag == .windows) std.mem.replaceScalar(u8, name, '\\', '/');
     return name;
