@@ -88,12 +88,25 @@ pub fn resolve(c: anytype, from: []const u8, spec: Spec) types.ResolveError![]co
             };
         };
     }
-    if (chosen) |main| {
-        // Workspace members (and the importing main module itself) use their
-        // workspace version, regardless of requirements or replacements.
-        return package(c, main.root, if (name.len == main.name.len) "" else name[main.name.len + 1 ..]);
+    // A module whose path lies inside another's (`m/trace` beside `m`) is
+    // asked for the package first, as the longer path. Workspace members (and
+    // the importing main module itself) use their workspace version,
+    // regardless of requirements or replacements of their own path.
+    if (dependency.len > (if (chosen) |main| main.name.len else 0)) {
+        const files = try replaced(c, m, work, name, dependency, version);
+        if (files.len > 0) return files;
     }
-    if (dependency.len == 0) return &.{};
+    const main = chosen orelse return &.{};
+    return package(c, main.root, tailOf(name, main.name));
+}
+/// The package's path inside the module `module`, which holds `name`.
+fn tailOf(name: []const u8, module: []const u8) []const u8 {
+    return if (name.len == module.len) "" else name[module.len + 1 ..];
+}
+/// The files of the package `name` in the module `dependency`, where a
+/// replacement leads it to a folder here: the importing module's own, or in a
+/// workspace the workspace's, then its members'.
+fn replaced(c: anytype, m: config.Module, work: ?config.Workspace, name: []const u8, dependency: []const u8, version: []const u8) types.ResolveError![]const []const u8 {
     var route = config.replacement(m.replacements, dependency, version);
     if (work) |w| {
         var workspace_route: ?config.Replacement = null;
@@ -107,7 +120,7 @@ pub fn resolve(c: anytype, from: []const u8, spec: Spec) types.ResolveError![]co
         };
         route = config.replacement(w.replacements, dependency, version) orelse workspace_route;
     }
-    const root = if (route) |r| r.root orelse return &.{} else if (chosen) |v| v.root else return &.{};
-    return package(c, root, if (name.len == dependency.len) "" else name[dependency.len + 1 ..]);
+    const replacement = route orelse return &.{};
+    return package(c, replacement.root orelse return &.{}, tailOf(name, dependency));
 }
 pub const extensions = &[_][]const u8{".go"};

@@ -56,6 +56,25 @@ test "Go exact replacement precedes wildcard and workspace members cannot be rep
     try f.edge(&graph, "app/a.go", "shared/pkg/a.go", .import, 1);
 }
 
+test "Go follows the replacement of a module whose path lies inside the importing module's" {
+    var graph = try (f.Fixture{ .items = &.{
+        .{ .path = "go.mod", .text = "module example.org/otel\nrequire example.org/otel/trace v1.0.0\nreplace example.org/otel/trace => ./trace\nreplace example.org/otel/metric => ./elsewhere\n" },
+        .{ .path = "a.go", .text = "package otel\nimport (\n\"example.org/otel/trace/pkg\"\n\"example.org/otel/trace\"\n\"example.org/otel/internal\"\n\"example.org/otel/metric\"\n)\n" },
+        .{ .path = "internal/a.go", .text = "package internal\n" },
+        .{ .path = "metric/a.go", .text = "package metric\n" },
+        .{ .path = "trace/go.mod", .text = "module example.org/otel/trace\n" },
+        .{ .path = "trace/a.go", .text = "package trace\n" },
+        .{ .path = "trace/pkg/a.go", .text = "package pkg\n" },
+    } }).scan(a, .{});
+    defer graph.deinit();
+    try f.edge(&graph, "a.go", "trace/pkg/a.go", .import, 1);
+    try f.edge(&graph, "a.go", "trace/a.go", .import, 1);
+    try f.edge(&graph, "a.go", "internal/a.go", .import, 1);
+    // The outer module's own package, where the inner one has none here.
+    try f.edge(&graph, "a.go", "metric/a.go", .import, 1);
+    try std.testing.expectEqual(4, graph.edges().len);
+}
+
 test "conflicting workspace replacements leave the import unresolved and record it" {
     const text = "package main\nimport \"example.org/dep/pkg\"\n";
     var graph = try (f.Fixture{ .items = &.{

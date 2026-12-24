@@ -38,6 +38,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A dependency rule takes no Rust `mod name;`, nor a `use` rooted at a module of its file, for the package `name`: one with no selected file was `undeclared`, and one named as a declared crate hid that the crate is unused.
 - A Rust path from a primitive type (`u32::MAX`, `str::from_utf8`) names no crate. A dependency rule reported `u32` as `undeclared`.
 - A Rust `use crate::Item` or `use super::Item` whose item stands in the crate's root or the parent module's file gives an edge to that file, `use super::*` too. It was unresolved, so a cycle or a layer rule across it passed.
+- A Go import of a replaced module whose path lies inside the importing module's (`example.org/otel/trace` in `example.org/otel`, the layout of many repositories with several modules) resolves to the folder that replaces it. It was unresolved.
 
 ## [0.5.3] - 2026-12-23
 
