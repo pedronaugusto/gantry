@@ -370,8 +370,10 @@ fn crateRoot(ts: []const l.Token, i: usize) bool {
     // `::` first: most words are not followed by one.
     if (i + 3 >= ts.len or ts[i + 1].offset != t.end or !ts[i + 1].is(":") or !ts[i + 2].is(":") or ts[i + 2].offset != ts[i + 1].end) return false;
     // Inside a path, after a method's `.`, or in a macro's `$crate`; the
-    // `..` of a range or a struct update starts an expression.
-    if (i > 0 and (l.memberDot(ts, i - 1) or ts[i - 1].is(":") or ts[i - 1].is("$"))) return false;
+    // `..` of a range or a struct update starts an expression, and the one
+    // `:` of `name: serde::Value` a type or a value.
+    if (i > 0 and (l.memberDot(ts, i - 1) or ts[i - 1].is("$"))) return false;
+    if (i > 1 and ts[i - 1].is(":") and ts[i - 2].is(":") and ts[i - 2].end == ts[i - 1].offset) return false;
     if (ts[i + 3].is("<")) return false;
     return t.kind == .word and crateName(t.text) and !primitives.has(t.text);
 }
