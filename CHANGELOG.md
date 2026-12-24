@@ -55,6 +55,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A Zig container with very many fields named as a declaration of the file is read in time that grows with its length, not with its square.
 - A Rust `use` path rooted at a name another `use` of the module binds (`use std::io; use io::Read;`) is no reference to a crate `io`, which a dependency rule reported as `undeclared`.
 - A Rust raw identifier is the name it spells: `mod r#type;` leads to `type.rs`, `use r#type::T;` names no crate `r`, and a token rule reads `type`.
+- A Rust script's `#!/usr/bin/env …` line hides nothing after it: the `mod` and `use` declarations up to the file's first `]` were passed over. A JavaScript one is skipped whole too.
 
 ## [0.5.3] - 2026-12-23
 

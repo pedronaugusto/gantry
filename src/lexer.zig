@@ -36,7 +36,7 @@ fn tokenize(comptime lang: Syntax, comptime newlines: bool, gpa: std.mem.Allocat
     // A leading byte order mark is no part of the text; skipping it keeps
     // every offset a byte offset of the file.
     if (std.mem.startsWith(u8, text, bom)) i = bom.len;
-    if ((lang == .groovy or lang == .kotlin) and std.mem.startsWith(u8, text[i..], "#!")) i = lineEnd(text, i);
+    if (shebang(lang, text[i..])) i = lineEnd(text, i);
     while (i < text.len) {
         const start = i;
         const c = text[i];
@@ -233,6 +233,16 @@ fn identIn(comptime lang: Syntax, c: u8) bool {
 pub fn continued(t: []const u8, i: usize) ?usize {
     if (std.mem.startsWith(u8, t[i + 1 ..], "\n")) return i + 2;
     return if (std.mem.startsWith(u8, t[i + 1 ..], "\r\n")) i + 3 else null;
+}
+/// Whether `text` starts with a line for the system's program loader. Rust's
+/// `#![…]` is an attribute.
+fn shebang(comptime lang: Syntax, text: []const u8) bool {
+    if (!std.mem.startsWith(u8, text, "#!")) return false;
+    return switch (lang) {
+        .groovy, .kotlin, .javascript => true,
+        .rust => !std.mem.startsWith(u8, std.mem.trimStart(u8, text[2..], " \t\r\n"), "["),
+        .c, .python, .go, .nim, .java => false,
+    };
 }
 fn lineEnd(t: []const u8, i: usize) usize {
     return std.mem.findScalarPos(u8, t, i, '\n') orelse t.len;

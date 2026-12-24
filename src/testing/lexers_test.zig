@@ -232,6 +232,13 @@ test "Rust mod use trees nested comments raw strings and lifetimes" {
         \\use external::Thing;
     , &.{ "net", "crate::util::Thing", "super::shared", "self::local", "crate::alpha", "crate::beta::one", "crate::beta::two", "crate::gamma", "external::Thing" });
 }
+test "a script's first line for the system hides nothing after it" {
+    try check(.rust, "#!/usr/bin/env rust-script\nmod util;\nfn main() { let a = [1]; }", &.{"util"});
+    try check(.rust, "#![allow(dead_code)]\nmod util;", &.{"util"});
+    try check(.rust, "macro_rules! m { () => { # ! } }\nmod util;\nfn main() { let a = [1]; }", &.{"util"});
+    try check(.javascript, "#!/usr/bin/env -S node '\nimport a from './a.js';", &.{"./a.js"});
+    try check(.javascript, "#!node\r\nimport a from './a.js';", &.{"./a.js"});
+}
 test "a Rust raw identifier is the name after its r#, never a keyword" {
     try check(.rust,
         \\mod r#type;

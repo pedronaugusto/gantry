@@ -59,8 +59,8 @@ pub fn recoverTokens(arena: std.mem.Allocator, source: []const u8, ts: []const l
         }
         if (t.is("include") and i + 2 < ts.len and ts[i + 1].is("!") and (ts[i + 2].is("(") or ts[i + 2].is("{") or ts[i + 2].is("[")))
             try unsupported.append(arena, .{ .offset = t.offset, .expression = .rust_include });
-        if (t.is("#") and i + 1 < ts.len and (ts[i + 1].is("[") or ts[i + 1].is("!"))) {
-            const inner = ts[i + 1].is("!");
+        const inner = t.is("#") and i + 2 < ts.len and ts[i + 1].is("!") and ts[i + 2].is("[");
+        if (inner or (t.is("#") and i + 1 < ts.len and ts[i + 1].is("["))) {
             var j = i + 1;
             while (j < ts.len and !ts[j].is("]")) : (j += 1) {}
             const begin = i + (if (inner) @as(usize, 3) else 2);
