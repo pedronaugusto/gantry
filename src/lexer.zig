@@ -40,10 +40,10 @@ fn tokenize(comptime lang: Syntax, comptime newlines: bool, gpa: std.mem.Allocat
     while (i < text.len) {
         const start = i;
         const c = text[i];
-        if ((lang == .python or lang == .c) and c == '\\' and i + 1 < text.len and text[i + 1] == '\n') {
-            i += 2;
+        if ((lang == .python or lang == .c) and c == '\\') if (continued(text, i)) |next| {
+            i = next;
             continue;
-        }
+        };
         if (lang == .javascript and (c == '`' or (c == '}' and templates.items.len > 0 and templates.items[templates.items.len - 1] == 0))) {
             // Retain an opaque boundary so a string inside an interpolation
             // cannot become the literal operand of an enclosing import call.
@@ -221,6 +221,12 @@ const space = blk: {
 fn identIn(comptime lang: Syntax, c: u8) bool {
     return ident(c) and !(lang == .nim and c == '$');
 }
+/// Past the line ending after the `\` at `i`, or null where none follows: the
+/// next line continues this one, whichever way the file ends its lines.
+pub fn continued(t: []const u8, i: usize) ?usize {
+    if (std.mem.startsWith(u8, t[i + 1 ..], "\n")) return i + 2;
+    return if (std.mem.startsWith(u8, t[i + 1 ..], "\r\n")) i + 3 else null;
+}
 fn lineEnd(t: []const u8, i: usize) usize {
     return std.mem.findScalarPos(u8, t, i, '\n') orelse t.len;
 }
@@ -375,6 +381,10 @@ fn decodeImpl(arena: std.mem.Allocator, text: []const u8, javascript: bool) Deco
             try out.append(arena, text[i]);
             continue;
         }
+        if (continued(text, i)) |next| {
+            i = next - 1;
+            continue;
+        }
         i += 1;
         if (i == text.len) return error.InvalidEscape;
         switch (text[i]) {
@@ -382,7 +392,6 @@ fn decodeImpl(arena: std.mem.Allocator, text: []const u8, javascript: bool) Deco
             'n' => try out.append(arena, '\n'),
             'r' => try out.append(arena, '\r'),
             't' => try out.append(arena, '\t'),
-            '\n' => {},
             'b' => try out.append(arena, 8),
             'f' => try out.append(arena, 12),
             'v' => try out.append(arena, 11),
@@ -560,7 +569,7 @@ fn literal(comptime lang: Syntax, arena: std.mem.Allocator, text: []const u8, st
         const content = i;
         while (i < text.len) {
             if (!(lang == .go and c == '`') and text[i] == '\\') {
-                i = @min(i + 2, text.len);
+                i = continued(text, i) orelse @min(i + 2, text.len);
                 continue;
             }
             if (!multiline and text[i] == '\n') break;

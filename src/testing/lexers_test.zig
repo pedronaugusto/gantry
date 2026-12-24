@@ -292,6 +292,19 @@ test "C directives survive continued lines and multiline comments" {
         \\ "real.h"
     , &.{"real.h"});
 }
+test "a backslash continues a line that ends in CR LF as one that ends in LF" {
+    for ([_][]const u8{ "\n", "\r\n" }) |ending| {
+        inline for (.{
+            .{ .python, "from a.b \\|    import c|from d import e, \\|    f|s = 'x\\|import no'|", &[_][]const u8{ "a.b", "a.b.c", "d", "d.e", "d.f" } },
+            .{ .c, "#include \\| \"real.h\"|const char *s = \"a\\|#include \\\"fake.h\\\"\";|#include \"last.h\"|", &[_][]const u8{ "real.h", "last.h" } },
+            .{ .javascript, "import './a\\|b.js';|", &[_][]const u8{"./ab.js"} },
+        }) |case| {
+            const source = try std.mem.replaceOwned(u8, std.testing.allocator, case[1], "|", ending);
+            defer std.testing.allocator.free(source);
+            try check(case[0], source, case[2]);
+        }
+    }
+}
 test "owned raw imports outlive the source and clean up on allocation failure" {
     const source = try std.testing.allocator.dupe(u8, "const p = @import(\"proto\"); const m = p.mirror;");
     var parsed = try f.imports(std.testing.allocator, .zig, source);
