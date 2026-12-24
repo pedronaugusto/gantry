@@ -88,6 +88,12 @@ test "a backtick closes no code span outside its own block (example 42): the lin
     try expectLinks("a `span\nover [one](one.md) lines` and [two](two.md)\n", &.{"two.md"});
 }
 
+test "an inline link whose destination does not close is no link, and hides none after it" {
+    try expectLinks("[a](x(y and [b](b.md)\n\n[c](c.md)\n", &.{ "b.md", "c.md" });
+    try expectLinks("[a](<a.md) and [b](b.md)\n", &.{"b.md"});
+    try expectLinks("[a](\n\n[b]( b.md \"title\") [c](", &.{"b.md"});
+}
+
 test "a fence inside a list item is code to its closing run, blank lines and all" {
     try expectLinks("1.  Run\n\n    ```sh\n    # [one](one.md)\n\n    [two](two.md)\n    ```\n\n    [three](three.md)\n", &.{"three.md"});
 }

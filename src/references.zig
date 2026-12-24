@@ -224,7 +224,7 @@ fn blankLineAt(text: []const u8, j: usize) bool {
 
 /// Past spaces and tabs and at most one line ending, to the destination;
 /// null when a blank line or the end comes first.
-fn skipToContent(text: []const u8, from: usize) ?usize {
+pub fn skipToContent(text: []const u8, from: usize) ?usize {
     var j = from;
     var endings: u8 = 0;
     while (j < text.len) : (j += 1) {
@@ -240,11 +240,12 @@ fn skipToContent(text: []const u8, from: usize) ?usize {
     return null;
 }
 
-const Destination = struct { text: []const u8, end: usize };
+pub const Destination = struct { text: []const u8, end: usize };
 
 /// `<...>` on one line, or a run with no space or control byte and its
-/// parentheses balanced; empty only in angle brackets.
-fn destination(text: []const u8, at: usize) ?Destination {
+/// parentheses balanced; empty only in angle brackets. An inline link's is
+/// read by the same rule (§6.3).
+pub fn destination(text: []const u8, at: usize) ?Destination {
     if (text[at] == '<') {
         var k = at + 1;
         while (k < text.len) : (k += 1) {

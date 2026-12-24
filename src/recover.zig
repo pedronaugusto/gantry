@@ -93,31 +93,10 @@ pub fn links(arena: std.mem.Allocator, text: []const u8) room_module.Error![]con
             continue;
         };
         if (std.mem.startsWith(u8, text[i..], "](")) {
-            var start = i + 2;
-            while (start < text.len and std.ascii.isWhitespace(text[start])) : (start += 1) {}
-            const angle = start < text.len and text[start] == '<';
-            if (angle) start += 1;
-            var end = start;
-            var depth: usize = 0;
-            while (end < text.len) : (end += 1) {
-                const c = text[end];
-                if (c == '\\') {
-                    end = @min(end + 1, text.len - 1);
-                    continue;
-                }
-                if (angle) {
-                    if (c == '>') break;
-                } else {
-                    if (c == '(') depth += 1;
-                    if (c == ')') {
-                        if (depth == 0) break;
-                        depth -= 1;
-                    }
-                    if (std.ascii.isWhitespace(c) and depth == 0) break;
-                }
-            }
-            try appendDestination(&out, &room, arena, text[start..end], i);
-            i = end;
+            const at = references.skipToContent(text, i + 2);
+            const destination = if (at) |start| references.destination(text, start) else null;
+            if (destination) |found| try appendDestination(&out, &room, arena, found.text, i);
+            i = if (destination) |found| found.end else i + 2;
             continue;
         }
         i += 1;
