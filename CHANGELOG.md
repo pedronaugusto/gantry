@@ -60,6 +60,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A Java import of very many segments resolves in time that grows with its length, not with its square.
 - With `python_initializers = .explicit` a Python file of very many `from … import` lines is scanned in time that grows with its length, not with its square.
 - `walk` lists the files and enters the directories of a filesystem that names its entries without their kind (some NFS, XFS and FUSE mounts). It passed over them without an error.
+- What a Rust `#[cfg(test)]` marks ends where the marked thing does: the `;` of an array type in a signature no longer ends it before the body, and a marked field, variant, parameter or match arm no longer makes the ones after it `test`.
 
 ## [0.5.3] - 2026-12-23
 

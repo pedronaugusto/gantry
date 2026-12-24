@@ -25,10 +25,10 @@ pub fn recover(arena: std.mem.Allocator, source: []const u8) room_module.Error!t
 pub fn recoverTokens(arena: std.mem.Allocator, source: []const u8, ts: []const l.Token) room_module.Error!types.Recovery {
     var out: Out = .{ .room = .of(source) };
     var unsupported: std.ArrayList(types.UnsupportedReference) = .empty;
-    const Frame = struct { test_item: bool, scope: []const u8 };
+    // `depth` counts the `(` and `[` open since the brace.
+    const Frame = struct { test_item: bool, scope: []const u8, depth: usize = 0, marked: ?Marked = null };
     var frames: std.ArrayList(Frame) = .empty;
     var current: Frame = .{ .test_item = false, .scope = "" };
-    var pending_test = false;
     var pending_path = false;
     var pending_scope: ?[]const u8 = null;
     var names: Names = .{ .ts = ts, .room = &out.room };
@@ -43,7 +43,7 @@ pub fn recoverTokens(arena: std.mem.Allocator, source: []const u8, ts: []const l
         // A word before `:` may start a crate path; `extern` before `crate`
         // names one. Other tokens skip both.
         if (t.kind == .word and i + 2 < ts.len and ((ts[i + 1].text.len != 0 and ts[i + 1].text[0] == ':') or t.text.len == "extern".len)) {
-            const testing = current.test_item or pending_test;
+            const testing = current.test_item or current.marked != null;
             const seen = if (testing) &test_crates else &crates;
             const like: Spec = .{ .name = "", .offset = 0, .kind = if (testing) .@"test" else .import, .scope = current.scope };
             if (ts[i + 1].kind == .punctuation) {
@@ -73,14 +73,19 @@ pub fn recoverTokens(arena: std.mem.Allocator, source: []const u8, ts: []const l
             // Only an explicit cfg(test) is proof; cfg(not(test)) and cfg_attr
             // remain ordinary lexical items, without guessed evaluation.
             if (begin + 3 < j and ts[begin].is("cfg") and ts[begin + 1].is("(") and ts[begin + 2].is("test") and ts[begin + 3].is(")")) {
-                if (inner) current.test_item = true else pending_test = true;
+                if (inner) current.test_item = true else current.marked = .{ .depth = current.depth };
             }
             i = j;
             continue;
         }
+        if (t.is("(") or t.is("[")) current.depth += 1;
+        if (t.is(")") or t.is("]")) current.depth -|= 1;
+        if (current.marked) |*marked| if (marked.ends(t, current.depth, i > 0 and ts[i - 1].is("-"))) {
+            current.marked = null;
+        };
         if (keyword(t, "mod") and i + 2 < ts.len and ts[i + 1].kind == .word) {
-            if (ts[i + 1].is("tests")) pending_test = true;
-            if (ts[i + 2].is(";") and !pending_path) try out.append(arena, .{ .name = ts[i + 1].text, .offset = t.offset, .form = .rust_mod, .kind = if (current.test_item or pending_test) .@"test" else .import, .scope = current.scope });
+            if (ts[i + 1].is("tests")) current.marked = .{ .depth = current.depth, .what = .item };
+            if (ts[i + 2].is(";") and !pending_path) try out.append(arena, .{ .name = ts[i + 1].text, .offset = t.offset, .form = .rust_mod, .kind = if (current.test_item or current.marked != null) .@"test" else .import, .scope = current.scope });
             if (ts[i + 2].is("{")) pending_scope = try nested(arena, &out.room, current.scope, ts[i + 1].text);
         } else if (keyword(t, "use") and i + 1 < ts.len and i >= tree_end) {
             var j = i + 1;
@@ -88,27 +93,67 @@ pub fn recoverTokens(arena: std.mem.Allocator, source: []const u8, ts: []const l
             try tree(arena, ts, &j, &names, current.scope, t.offset, &out);
             // A `use` the tree read is part of it, not a declaration of its own.
             tree_end = j;
-            for (out.list.items[start..]) |*spec| spec.kind = if (current.test_item or pending_test) .@"test" else .import;
+            for (out.list.items[start..]) |*spec| spec.kind = if (current.test_item or current.marked != null) .@"test" else .import;
         }
         if (t.is("{")) {
+            const testing = current.test_item or current.marked != null;
+            // The body of what is marked ends it; a brace in a bracket before
+            // the body (`[u8; { N }]`) does not.
+            if (current.marked) |marked| if (current.depth == marked.depth) {
+                current.marked = null;
+            };
             try frames.append(arena, current);
-            current = .{ .test_item = current.test_item or pending_test, .scope = pending_scope orelse current.scope };
-            pending_test = false;
+            current = .{ .test_item = testing, .scope = pending_scope orelse current.scope };
             pending_path = false;
             pending_scope = null;
         } else if (t.is("}")) {
-            if (frames.pop()) |frame| current = frame;
-            pending_test = false;
+            if (frames.pop()) |frame| current = frame else current.marked = null;
             pending_path = false;
             pending_scope = null;
         } else if (t.is(";")) {
-            pending_test = false;
             pending_path = false;
             pending_scope = null;
         }
     }
     return .{ .specs = try out.list.toOwnedSlice(arena), .unsupported = try unsupported.toOwnedSlice(arena) };
 }
+/// What a `#[cfg(test)]` marks, until it ends.
+const Marked = struct {
+    /// The brackets open in its braces where it starts.
+    depth: usize,
+    /// An item runs to its body or a `;`. A part, a field, variant, parameter
+    /// or arm, ends at a `,` too.
+    what: enum { unread, item, part } = .unread,
+    /// The `<` open in a part's type.
+    angles: usize = 0,
+    /// Past a part's `=`, where a `<` compares.
+    value: bool = false,
+
+    const items: std.StaticStringMap(void) = .initComptime(.{
+        .{"fn"},   .{"mod"},    .{"impl"}, .{"struct"}, .{"enum"},   .{"trait"}, .{"const"},
+        .{"type"}, .{"static"}, .{"use"},  .{"extern"}, .{"unsafe"}, .{"async"}, .{"let"},
+    });
+
+    /// Reads `t`, `depth` brackets in and after a `-` or not, and says
+    /// whether the marked thing ends there.
+    fn ends(marked: *Marked, t: l.Token, depth: usize, after_dash: bool) bool {
+        if (depth < marked.depth) return true;
+        if (depth > marked.depth or t.is(")") or t.is("]")) return false;
+        if (t.is(";")) return true;
+        // `pub(crate)` is before an item and a field alike.
+        if (marked.what == .unread and !t.is("pub")) marked.what = if (t.end - t.offset == t.text.len and items.has(t.text)) .item else .part;
+        if (marked.what != .part) return false;
+        if (t.is("=")) {
+            marked.value = true;
+            marked.angles = 0;
+        } else if (t.is("<") and !marked.value) {
+            marked.angles += 1;
+        } else if (t.is(">") and !after_dash) {
+            marked.angles -|= 1;
+        }
+        return t.is(",") and marked.angles == 0;
+    }
+};
 /// Whether `t` is the keyword `word`, not the name `r#word` spells.
 fn keyword(t: l.Token, comptime word: []const u8) bool {
     return t.is(word) and t.end - t.offset == word.len;

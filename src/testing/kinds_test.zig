@@ -54,6 +54,36 @@ test "Rust cfg test items inline modules and file modules propagate test kind" {
     try f.edge(&graph, "src/util.rs", "src/fixture.rs", .import, 1);
 }
 
+test "Rust cfg test marks what follows it to its end and no further" {
+    var graph = try (f.Fixture{ .items = &.{
+        .{ .path = "src/lib.rs", .text =
+        \\mod fixture;
+        \\#[cfg(test)] pub(crate) fn key<A, B>(a: A) -> [u8; { 32 }] where A: X, B: Y { use crate::fixture::KEY; KEY }
+        \\use crate::fixture::Used;
+        },
+        .{ .path = "src/fixture.rs" },
+    } }).scan(a, .{ .kinds = &.{ .import, .@"test" } });
+    defer graph.deinit();
+    try f.edge(&graph, "src/lib.rs", "src/fixture.rs", .@"test", 1);
+    try f.edge(&graph, "src/lib.rs", "src/fixture.rs", .import, 2);
+
+    for ([_]struct { []const u8, g.Kind }{
+        .{ "struct S { #[cfg(test)] probe: u8, client: x::Client }", .import },
+        .{ "struct S { #[cfg(test)] pub(crate) probe: Map<u8, x::Probe>, }", .@"test" },
+        .{ "struct S { #[cfg(test)] probe: fn(u8, u8) -> Map<u8, u8>, client: x::Client }", .import },
+        .{ "enum E { #[cfg(test)] A(u8, x::A), B }", .@"test" },
+        .{ "enum E { #[cfg(test)] A = 1 << 3, B(x::B) }", .import },
+        .{ "fn f(#[cfg(test)] a: u8) -> x::R {}", .import },
+        .{ "fn f() { match v { #[cfg(test)] 1 => a < b, _ => x::f() } }", .import },
+        .{ "#[cfg(test)] static A: Map<u8, x::A> = f(1, 2);", .@"test" },
+    }) |case| {
+        var found = try f.imports(a, .rust, case[0]);
+        defer found.deinit();
+        try std.testing.expectEqual(1, found.items().len);
+        try std.testing.expectEqual(case[1], found.items()[0].kind);
+    }
+}
+
 test "Rust inner cfg test marks the file including incoming edges" {
     var graph = try (f.Fixture{ .items = &.{
         .{ .path = "src/lib.rs", .text = "mod helper;" },
