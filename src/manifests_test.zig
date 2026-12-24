@@ -820,6 +820,55 @@ test "Gradle Kotlin declarations read string templates and helpers as computed" 
     _ = try find(deps, ":other");
     try eq(6, declared.unsupported.len);
 }
+test "a literal Gradle or Nimble declaration wrapped over lines is read as one on a line" {
+    var arena: std.heap.ArenaAllocator = .init(a);
+    defer arena.deinit();
+    const kotlin = try g.manifests.read(arena.allocator(), "build.gradle.kts",
+        \\dependencies {
+        \\    implementation(
+        \\        "com.x:y:1"
+        \\    )
+        \\    implementation(
+        \\        "com.x:trailing:1",
+        \\    )
+        \\    testImplementation(
+        \\        group = "org.z",
+        \\        name = "w",
+        \\        version = "2",
+        \\    )
+        \\    add(
+        \\        "ksp",
+        \\        "com.x:k:1",
+        \\    )
+        \\    api(
+        \\        platform(
+        \\            "com.x:bom:1",
+        \\        ),
+        \\    )
+        \\    implementation(
+        \\        "com.x:computed:$v",
+        \\    )
+        \\    implementation(project(path = ":p", configuration = "c"))
+        \\}
+    );
+    try eq(5, kotlin.dependencies.len);
+    for ([_][]const u8{ "com.x:y", "com.x:trailing", "org.z:w", "com.x:k", "com.x:bom" }) |name| _ = try find(kotlin.dependencies, name);
+    try eq(2, kotlin.unsupported.len);
+    const nimble = try g.manifests.read(arena.allocator(), "x.nimble",
+        \\requires(
+        \\  "a >= 1",
+        \\  "b",
+        \\)
+        \\taskRequires(
+        \\  "test",
+        \\  "c"
+        \\)
+        \\requires "d"
+    );
+    try eq(0, nimble.unsupported.len);
+    try eq(4, nimble.dependencies.len);
+    try std.testing.expectEqualStrings("taskRequires.test", (try find(nimble.dependencies, "c")).group);
+}
 test "Nimble requirements keep their constraint, origin, revision and scope" {
     var arena: std.heap.ArenaAllocator = .init(a);
     defer arena.deinit();

@@ -47,6 +47,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A member rule sees uses through a Zig import declared `pub`, `export` or `threadlocal`, or after a file's fields: `pub const p = @import("proto"); p.mirror` passed one that forbids `mirror`.
 - A dependency rule no longer reports an entry of `[workspace.dependencies]` as `unused` by the package at the workspace's root, nor takes one as that package's own declaration.
 - A `package.json` or a JS/TS config that gives a key twice is read by the last one, as npm and `tsc` read it. It was invalid as a whole, wherever the key stood.
+- A literal Gradle declaration, or a Nimble `requires(` or `taskRequires(`, wrapped over lines, with or without a comma after its last argument, declares its dependencies. It was unsupported.
 
 ## [0.5.3] - 2026-12-23
 

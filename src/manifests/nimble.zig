@@ -31,7 +31,7 @@ pub fn parse(arena: std.mem.Allocator, path: []const u8, text: []const u8, out: 
         if (!task and !token.is("requires")) continue;
         var j = i + 1;
         const parens = j < ts.len and ts[j].is("(");
-        if (parens) j += 1;
+        if (parens) j = pastNewlines(ts, j + 1);
         var group: []const u8 = "requires";
         if (features.items.len > 0) group = features.items[features.items.len - 1].group;
         if (task) {
@@ -40,7 +40,7 @@ pub fn parse(arena: std.mem.Allocator, path: []const u8, text: []const u8, out: 
                 continue;
             }
             group = try arena.print("taskRequires.{s}", .{ts[j].text});
-            j += 2;
+            j = pastNewlines(ts, j + 2);
         }
         const before = out.items.len;
         const literal = while (j < ts.len) {
@@ -51,10 +51,11 @@ pub fn parse(arena: std.mem.Allocator, path: []const u8, text: []const u8, out: 
             };
             try requirement(arena, path, group, value, out);
             j += 1;
+            // Parentheses hold a list over lines, a comma after its last one too.
+            if (parens) j = pastNewlines(ts, j);
             if (j < ts.len and ts[j].is(",")) {
-                j += 1;
-                while (j < ts.len and ts[j].kind == .newline) : (j += 1) {}
-                continue;
+                j = pastNewlines(ts, j + 1);
+                if (!parens or j == ts.len or !ts[j].is(")")) continue;
             }
             if (parens) {
                 if (j < ts.len and ts[j].is(")")) j += 1 else break false;
@@ -67,6 +68,11 @@ pub fn parse(arena: std.mem.Allocator, path: []const u8, text: []const u8, out: 
         }
         i = j -| 1;
     }
+}
+fn pastNewlines(ts: []const l.Token, from: usize) usize {
+    var i = from;
+    while (i < ts.len and ts[i].kind == .newline) i += 1;
+    return i;
 }
 /// `name`, `name >= 1.0`, `name#head`, or a URL with an optional `#revision`.
 fn requirement(arena: std.mem.Allocator, path: []const u8, group: []const u8, raw: []const u8, out: *std.ArrayList(t.Dependency)) !void {

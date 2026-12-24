@@ -95,6 +95,32 @@ const Reader = struct {
     fn newlines(r: *Reader) void {
         while (r.i < r.ts.len and r.ts[r.i].kind == .newline) : (r.i += 1) {}
     }
+    /// Past the comma after one argument, to the next: false where the list
+    /// ends. Inside parentheses it runs over lines and may end in a comma.
+    fn next(r: *Reader, parens: bool) bool {
+        if (parens) r.newlines();
+        if (!r.peek(",")) return false;
+        r.i += 1;
+        r.newlines();
+        return !(parens and r.peek(")"));
+    }
+    /// The configuration of `add("configuration", notation)`, read up to its
+    /// notation, or null with nothing read.
+    fn added(r: *Reader) ?[]const u8 {
+        const start = r.i;
+        r.i += 1;
+        if (r.peek("(")) {
+            r.i += 1;
+            r.newlines();
+            if (r.i < r.ts.len and r.ts[r.i].kind == .string) {
+                const configuration = r.ts[r.i].text;
+                r.i += 1;
+                if (r.next(true)) return configuration;
+            }
+        }
+        r.i = start;
+        return null;
+    }
     /// True when the statement declared only literal notations.
     fn statement(r: *Reader) !bool {
         const first = r.ts[r.i];
@@ -102,21 +128,17 @@ const Reader = struct {
             r.i = @min(closing(r.ts, r.i + 2) + 1, r.ts.len);
             return true;
         }
-        var configuration: []const u8 = undefined;
-        if (first.is("add") and r.i + 3 < r.ts.len and r.ts[r.i + 1].is("(") and r.ts[r.i + 2].kind == .string and r.ts[r.i + 3].is(",")) {
-            // `add("configuration", notation)`
-            configuration = r.ts[r.i + 2].text;
-            r.i += 4;
-            r.newlines();
+        const add = if (first.is("add")) r.added() else null;
+        if (add) |configuration| {
             try r.notation(configuration);
+            if (r.next(true)) return error.Computed;
             try r.expect(")");
         } else {
             if (first.kind != .word and first.kind != .string) return false;
-            configuration = first.text;
             r.i += 1;
             const parens = r.peek("(");
             if (parens) r.i += 1;
-            try r.arguments(configuration, parens);
+            try r.arguments(first.text, parens);
             if (parens) try r.expect(")");
         }
         // A closure configures the declaration: `{ exclude … }`.
@@ -126,12 +148,10 @@ const Reader = struct {
     fn arguments(r: *Reader, configuration: []const u8, parens: bool) !void {
         if (parens) r.newlines();
         // A map: `group: 'g', name: 'a'` or `group = "g", name = "a"`.
-        if (r.i + 1 < r.ts.len and r.ts[r.i].kind == .word and (r.ts[r.i + 1].is(":") or r.ts[r.i + 1].is("="))) return r.map(configuration);
+        if (r.i + 1 < r.ts.len and r.ts[r.i].kind == .word and (r.ts[r.i + 1].is(":") or r.ts[r.i + 1].is("="))) return r.map(configuration, parens);
         while (true) {
             try r.notation(configuration);
-            if (!r.peek(",")) return;
-            r.i += 1;
-            r.newlines();
+            if (!r.next(parens)) return;
         }
     }
     fn notation(r: *Reader, configuration: []const u8) !void {
@@ -150,13 +170,13 @@ const Reader = struct {
         if (r.i >= r.ts.len or r.ts[r.i].kind != .string) return error.Computed;
         const value = r.ts[r.i].text;
         r.i += 1;
-        r.newlines();
+        if (r.next(true)) return error.Computed;
         try r.expect(")");
         if (!project) return r.coordinates(configuration, value);
         // Another project of the same build.
         try r.out.append(r.arena, .{ .manifest = r.path, .name = value, .group = configuration, .origin = .workspace });
     }
-    fn map(r: *Reader, configuration: []const u8) !void {
+    fn map(r: *Reader, configuration: []const u8, parens: bool) !void {
         var group: []const u8 = "";
         var name: []const u8 = "";
         var version: []const u8 = "";
@@ -168,9 +188,7 @@ const Reader = struct {
             const value = r.ts[r.i + 2].text;
             if (std.mem.eql(u8, key, "group")) group = value else if (std.mem.eql(u8, key, "name")) name = value else if (std.mem.eql(u8, key, "version")) version = value;
             r.i += 3;
-            if (!r.peek(",")) break;
-            r.i += 1;
-            r.newlines();
+            if (!r.next(parens)) break;
         }
         if (group.len == 0 or name.len == 0) return error.Computed;
         try r.out.append(r.arena, .{ .manifest = r.path, .name = try r.arena.print("{s}:{s}", .{ group, name }), .requirement = version, .group = configuration });
