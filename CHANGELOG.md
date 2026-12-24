@@ -42,6 +42,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A Python or C line continued with a backslash is read in a file with CR LF line endings as in one with LF: `from pkg import a, \` lost the names on the next line there, and `from pkg \` gave an import of whatever followed. A string continued so is whole too.
 - A Python line that repeats `from` with no `import` takes time and memory in proportion to its length. Both grew with its square.
 - A Python file with `__all__` and many `from` imports, or with many `if TYPE_CHECKING:` blocks, is read in time that grows with its length, not with its square.
+- A member rule sees uses through a Zig import declared `pub`, `export` or `threadlocal`, or after a file's fields: `pub const p = @import("proto"); p.mirror` passed one that forbids `mirror`.
 
 ## [0.5.3] - 2026-12-23
 

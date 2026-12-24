@@ -156,8 +156,8 @@ fn recoverShaped(arena: std.mem.Allocator, source: []const u8, ts: []const Store
         // const/var alias [: type] = @import(...); as used by layering checks.
         // The `;` comes first: it bounds the walk back to the declaration.
         if (i > 0 and ts[i - 1].is("=") and i + 5 < ts.len and ts[i + 5].is(";")) {
-            var j = i - 1;
-            while (j > 0 and !ts[j - 1].is(";") and !ts[j - 1].is("{") and !ts[j - 1].is("}")) : (j -= 1) {}
+            var j = declarationStart(ts, i - 1);
+            while (ts[j].is("pub") or ts[j].is("export") or ts[j].is("threadlocal") or ts[j].is("comptime")) j += 1;
             if (j + 1 < i and (ts[j].is("const") or ts[j].is("var")) and ts[j + 1].kind() == .word)
                 try aliases.put(arena, ts[j + 1].text(), name);
         }
@@ -170,6 +170,21 @@ fn recoverShaped(arena: std.mem.Allocator, source: []const u8, ts: []const Store
     const specs = try arena.alloc(types.Spec, out.items.len);
     for (out.items, specs) |found, *spec| spec.* = found.import;
     return .{ .specs = specs, .unsupported = try unsupported.toOwnedSlice(arena) };
+}
+
+/// Where the declaration whose `=` is at `equals` starts: after the
+/// declaration, block or container field before it.
+fn declarationStart(ts: []const StoredToken, equals: usize) usize {
+    var j = equals;
+    var depth: usize = 0;
+    while (j > 0) : (j -= 1) {
+        const before = ts[j - 1];
+        if (before.is(")")) depth += 1;
+        if (depth == 0 and (before.is(",") or before.is("("))) break;
+        if (before.is("(")) depth -= 1;
+        if (before.is(";") or before.is("{") or before.is("}")) break;
+    }
+    return j;
 }
 
 fn classify(comptime capacity: usize, arena: std.mem.Allocator, ts: []const StoredToken, shape: liveness.Shape, out: *std.ArrayList(liveness.Spec), aliases: std.StringHashMapUnmanaged([]const u8)) std.mem.Allocator.Error!void {

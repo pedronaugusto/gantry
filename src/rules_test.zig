@@ -96,6 +96,22 @@ test "fixture: proto packages confined packages and forbidden member access" {
     };
     try eq(2, members);
 }
+test "a member rule sees uses through a Zig import however it is declared" {
+    for ([_][]const u8{
+        "const p = @import(\"proto\"); const m = p.mirror;",
+        "pub const p = @import(\"proto\"); const m = p.mirror;",
+        "threadlocal var p = @import(\"proto\"); const m = p.mirror;",
+        "id: u32, map: Map(u8, u8), const p = @import(\"proto\"); const m = p.mirror;",
+        "pub const p: Map(u8, u8) = @import(\"proto\"); const m = p.mirror;",
+    }) |text| {
+        errdefer std.debug.print("{s}\n", .{text});
+        var graph = try (f.Fixture{ .items = &.{.{ .path = "daemon/main.zig", .text = text }} }).scan(a, .{});
+        defer graph.deinit();
+        var findings = try graph.check(a, .{ .references = &.{.{ .name = "client mirror", .target = "proto", .member = "mirror" }} });
+        defer findings.deinit();
+        try eq(1, findings.items().len);
+    }
+}
 test "first matching layer wins and unspecified paths default to zero" {
     var graph = try g.Graph.fromEdges(a, &.{ "leaf", "high" }, &.{ .{ .from = "leaf", .to = "high" }, .{ .from = "high", .to = "leaf" } });
     defer graph.deinit();
