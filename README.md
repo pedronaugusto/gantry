@@ -317,8 +317,9 @@ is joined with spaces and points to the first token. Pass the same rules
 in `Options.tokens` and `Rules.tokens`: the scan records their occurrences from the token
 streams it lexes for imports (`graph.tokens()`, with path, line and byte column), and
 `check` reports those outside the owners, or `error.UnscannedToken` for a rule the scan
-did not record. Comments, character literals, numbers, raw strings and multi-line strings
-never match. A Zig `@"name"` is one identifier, at the offset of its `@`, and a Rust
+did not record. A Go backquoted string and a Python `r''` one are compared as written, with
+their backslashes. Comments, character literals, numbers, JavaScript templates, the raw
+strings of C++, Rust and Nim, and Zig's `\\` lines and triple-quoted strings never match. A Zig `@"name"` is one identifier, at the offset of its `@`, and a Rust
 `r#name` is the identifier `name`, at the offset of its `r`.
 
 

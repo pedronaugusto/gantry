@@ -111,6 +111,28 @@ test "string values are compared after each language's escapes" {
     try eq([8]usize{ 2, 4, 3, 3, 3, 2, 3, 2 }, per_file);
 }
 
+test "a raw string matches as written in Go and Python and nowhere else" {
+    const fixture: f.Fixture = .{ .items = &.{
+        .{ .path = "a.go", .text = "package a\nvar a = `a\\d`\nvar b = \"a\\\\d\"\n" },
+        .{ .path = "a.py", .text = "a = r'a\\d'\nb = 'a\\\\d'\nc = r'''a\\d'''\n" },
+        .{ .path = "a.rs", .text = "let a = r\"a\\d\"; let b = \"a\\\\d\";" },
+        .{ .path = "a.cc", .text = "auto a = R\"(a\\d)\"; auto b = \"a\\\\d\";" },
+        .{ .path = "a.nim", .text = "let a = r\"a\\d\"\nlet b = \"a\\\\d\"\nlet c = \"\"\"a\\d\"\"\"\n" },
+        .{ .path = "a.ts", .text = "const a = `a\\\\d`; const b = 'a\\\\d';" },
+        .{ .path = "a.zig", .text = "const a =\n    \\\\a\\d\n;\nconst b = \"a\\\\d\";" },
+    } };
+    const owned: []const g.rules.TokenRule = &.{.{ .name = "digit", .kind = .string, .tokens = &.{"a\\d"} }};
+    var graph = try fixture.scan(a, .{ .tokens = owned });
+    defer graph.deinit();
+    for (fixture.items, [_]usize{ 2, 2, 1, 1, 1, 1, 1 }) |item, want| {
+        var found: usize = 0;
+        for (graph.tokens()) |token| if (std.mem.eql(u8, token.path, item.path)) {
+            found += 1;
+        };
+        try eq(want, found);
+    }
+}
+
 test "a string's value is what its language reads: identity escapes, surrogate pairs and continued lines" {
     var arena: std.heap.ArenaAllocator = .init(a);
     defer arena.deinit();
