@@ -377,6 +377,30 @@ test "DirReader and walk use a temp directory and caller pruning" {
     try eq(1, graph.edges().len);
     try std.testing.expectError(error.StreamTooLong, g.scan(a, io, paths.items(), g.DirReader{ .dir = .of(tmp.dir), .limit = .limited(4) }, g.DirReader.read, .{}));
 }
+test "walk asks what a name is where the filesystem lists it without saying" {
+    const Silent = struct {
+        fn read(userdata: ?*anyopaque, reader: *std.Io.Dir.Reader, entries: []std.Io.Dir.Entry) std.Io.Dir.Reader.Error!usize {
+            const count = try std.testing.io.vtable.dirRead(userdata, reader, entries);
+            for (entries[0..count]) |*entry| entry.kind = .unknown;
+            return count;
+        }
+        fn keep(_: void, _: []const u8, kind: std.Io.File.Kind) bool {
+            return kind != .unknown;
+        }
+    };
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.createDirPath(std.testing.io, "src/deep");
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "a.zig", .data = "" });
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "src/deep/b.zig", .data = "" });
+    var vtable = std.testing.io.vtable.*;
+    vtable.dirRead = Silent.read;
+    var paths = try g.walk(a, .{ .userdata = std.testing.io.userdata, .vtable = &vtable }, tmp.dir, {}, Silent.keep);
+    defer paths.deinit();
+    try eq(2, paths.items().len);
+    try std.testing.expectEqualStrings("a.zig", paths.items()[0]);
+    try std.testing.expectEqualStrings("src/deep/b.zig", paths.items()[1]);
+}
 test "walk lists a colon in a name and skips what a scan would refuse" {
     // Windows file names hold neither byte.
     if (std.Io.Dir.path.sep == '\\') return error.SkipZigTest;

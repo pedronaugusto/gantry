@@ -264,7 +264,8 @@ fn fill(gpa: std.mem.Allocator, w: std.mem.Allocator, g: *Graph, reader: anytype
 }
 
 /// What `walk` fails with: what `std.Io.Dir.openDir` and listing a
-/// directory fail with, or memory.
+/// directory fail with, or memory. `Unexpected` is also any other failure to
+/// tell what a name is where the filesystem lists it without saying.
 pub const WalkError = error{
     AccessDenied,
     BadPathName,
@@ -294,10 +295,11 @@ pub fn walk(gpa: std.mem.Allocator, io: std.Io, dir: std.Io.Dir, context: anytyp
         defer child.close(io);
         var iter = child.iterate();
         while (try iter.next(io)) |entry| {
+            const kind = (try kindOf(io, child, entry)) orelse continue;
             const full = if (prefix.len == 0) try a.dupe(u8, entry.name) else try a.print("{s}/{s}", .{ prefix, entry.name });
             // A name `scan` would refuse (a backslash, or `C:` at the root) is not listed.
-            if (!path.valid(full) or !keep(context, full, entry.kind)) continue;
-            switch (entry.kind) {
+            if (!path.valid(full) or !keep(context, full, kind)) continue;
+            switch (kind) {
                 .directory => try pending.append(a, full),
                 .file => try list.append(a, full),
                 else => {},
@@ -307,6 +309,18 @@ pub fn walk(gpa: std.mem.Allocator, io: std.Io, dir: std.Io.Dir, context: anytyp
     std.mem.sort([]const u8, list.items, {}, t.stringsLess);
     result.items = try list.toOwnedSlice(a);
     return PathStore.owner(result);
+}
+
+/// What a listed name is, a link as itself. Some filesystems list a name
+/// without saying, and it is asked for; null for one gone since.
+fn kindOf(io: std.Io, dir: std.Io.Dir, entry: std.Io.Dir.Entry) WalkError!?std.Io.File.Kind {
+    if (entry.kind != .unknown) return entry.kind;
+    const stat = dir.statFile(io, entry.name, .{ .follow_symlinks = false }) catch |err| return switch (err) {
+        error.FileNotFound => null,
+        error.AccessDenied, error.BadPathName, error.Canceled, error.NameTooLong, error.NetworkNotFound, error.NoDevice, error.NotDir, error.PermissionDenied, error.ProcessFdQuotaExceeded, error.SymLinkLoop, error.SystemFdQuotaExceeded, error.SystemResources => |known| known,
+        else => error.Unexpected,
+    };
+    return stat.kind;
 }
 
 /// Module identities, workspaces, dependency declarations and the packages
