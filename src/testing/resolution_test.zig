@@ -468,6 +468,16 @@ test "Rust 2018 use paths name the current module's own modules first, as rustc 
     // The declaration's own edge stays; the conflicting use adds none.
     try f.edge(&graph, "conflict/src/lib.rs", "conflict/src/util.rs", .import, 1);
 }
+test "a Rust module declared by a raw identifier is the file of its name" {
+    var graph = try (f.Fixture{ .items = &.{
+        .{ .path = "src/lib.rs", .text = "mod r#type;\nuse r#type::T;\n" },
+        .{ .path = "src/type.rs", .text = "pub struct T;" },
+    } }).scan(a, .{});
+    defer graph.deinit();
+    try f.edge(&graph, "src/lib.rs", "src/type.rs", .import, 1);
+    try f.edge(&graph, "src/lib.rs", "src/type.rs", .import, 2);
+    for (graph.references()) |ref| try std.testing.expect(ref.resolved);
+}
 test "Zig imports a .zon file beside the importer" {
     var graph = try (f.Fixture{ .items = &.{
         .{ .path = "src/a.zig", .text = "const d = @import(\"data.zon\"); const m = @import(\"data\");" },

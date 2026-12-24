@@ -232,6 +232,14 @@ test "Rust mod use trees nested comments raw strings and lifetimes" {
         \\use external::Thing;
     , &.{ "net", "crate::util::Thing", "super::shared", "self::local", "crate::alpha", "crate::beta::one", "crate::beta::two", "crate::gamma", "external::Thing" });
 }
+test "a Rust raw identifier is the name after its r#, never a keyword" {
+    try check(.rust,
+        \\mod r#type;
+        \\use r#type::T;
+        \\use r#async::r#fn;
+        \\fn f() { let r#mod = 1; let r#use = r#mod; r#use; r#mod; }
+    , &.{ "type", "type::T", "async::fn" });
+}
 test "unterminated strings and comments do not invent imports" {
     for ([_]g.Language{ .zig, .c, .javascript, .python, .go, .rust }) |language| {
         try check(language, "\" unterminated @import(\"bad\")", &.{});

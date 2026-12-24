@@ -50,7 +50,8 @@ pub const Token = struct {
     /// name can hold a space of its own. Empty for the other kinds.
     parts: []const []const u8 = &.{},
     /// Byte offset of the token's first byte, or of the opening quote of a
-    /// string. A Zig `@"name"` is an identifier that starts at its `@`.
+    /// string. A Zig `@"name"` is an identifier that starts at its `@`, a Rust
+    /// `r#name` one named `name` that starts at its `r`.
     offset: usize,
     /// One-based line and byte column of `offset`.
     line: usize,

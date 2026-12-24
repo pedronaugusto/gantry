@@ -155,8 +155,11 @@ fn checkTokens(graph: *const g.Graph, text: []const u8) !void {
         try testing.expectEqual(line, token.line);
         try testing.expectEqual(token.offset - start + 1, token.column);
         try testing.expect(token.text.len <= text.len - token.offset);
-        // A Zig `@"name"` starts at its `@` and is spelled otherwise than it reads.
-        if (token.kind == .identifier and text[token.offset] != '@') try testing.expectEqualStrings(token.text, text[token.offset..][0..token.text.len]);
+        // A Zig `@"name"` starts at its `@` and is spelled otherwise than it reads;
+        // Rust's `r#name` reads as the name after its `#`.
+        const spelled = text[token.offset..];
+        const raw = std.mem.endsWith(u8, token.path, ".rs") and std.mem.startsWith(u8, spelled, "r#") and std.mem.startsWith(u8, spelled[2..], token.text);
+        if (token.kind == .identifier and spelled[0] != '@' and !raw) try testing.expectStringStartsWith(spelled, token.text);
     }
 }
 

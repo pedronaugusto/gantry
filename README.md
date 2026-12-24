@@ -314,7 +314,8 @@ in `Options.tokens` and `Rules.tokens`: the scan records their occurrences from 
 streams it lexes for imports (`graph.tokens()`, with path, line and byte column), and
 `check` reports those outside the owners, or `error.UnscannedToken` for a rule the scan
 did not record. Comments, character literals, numbers, raw strings and multi-line strings
-never match. A Zig `@"name"` is one identifier, at the offset of its `@`.
+never match. A Zig `@"name"` is one identifier, at the offset of its `@`, and a Rust
+`r#name` is the identifier `name`, at the offset of its `r`.
 
 
 ### Reports

@@ -108,7 +108,14 @@ fn tokenize(comptime lang: Syntax, comptime newlines: bool, gpa: std.mem.Allocat
         if (identIn(lang, c)) {
             i += 1;
             while (i < text.len and identIn(lang, text[i])) : (i += 1) {}
-            const word = text[start..i];
+            var from = start;
+            // Rust's `r#type` is the name `type`, whatever word it is.
+            if (lang == .rust and std.mem.eql(u8, text[start..i], "r") and i + 1 < text.len and text[i] == '#' and identIn(lang, text[i + 1]) and !std.ascii.isDigit(text[i + 1])) {
+                from = i + 1;
+                i = from;
+                while (i < text.len and identIn(lang, text[i])) : (i += 1) {}
+            }
+            const word = text[from..i];
             try out.push(gpa, .{ .kind = .word, .text = word, .offset = start, .end = i });
             if (seen) |observer| try observer.token(observer, out.list.items);
             if (lang == .javascript) {

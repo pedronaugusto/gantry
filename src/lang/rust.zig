@@ -48,7 +48,7 @@ pub fn recoverTokens(arena: std.mem.Allocator, source: []const u8, ts: []const l
             const like: Spec = .{ .name = "", .offset = 0, .kind = if (testing) .@"test" else .import, .scope = current.scope };
             if (ts[i + 1].kind == .punctuation) {
                 if (crateRoot(ts, i) and !(try names.get(arena)).all.contains(t.text)) try noteCrate(arena, t, seen, like, &out);
-            } else if (t.is("extern") and ts[i + 1].is("crate") and ts[i + 2].kind == .word and !ts[i + 2].is("self")) {
+            } else if (keyword(t, "extern") and ts[i + 1].is("crate") and ts[i + 2].kind == .word and !ts[i + 2].is("self")) {
                 var spec = like;
                 spec.name = ts[i + 2].text;
                 spec.offset = t.offset;
@@ -78,11 +78,11 @@ pub fn recoverTokens(arena: std.mem.Allocator, source: []const u8, ts: []const l
             i = j;
             continue;
         }
-        if (t.is("mod") and i + 2 < ts.len and ts[i + 1].kind == .word) {
+        if (keyword(t, "mod") and i + 2 < ts.len and ts[i + 1].kind == .word) {
             if (ts[i + 1].is("tests")) pending_test = true;
             if (ts[i + 2].is(";") and !pending_path) try out.append(arena, .{ .name = ts[i + 1].text, .offset = t.offset, .form = .rust_mod, .kind = if (current.test_item or pending_test) .@"test" else .import, .scope = current.scope });
             if (ts[i + 2].is("{")) pending_scope = try nested(arena, &out.room, current.scope, ts[i + 1].text);
-        } else if (t.is("use") and i + 1 < ts.len and i >= tree_end) {
+        } else if (keyword(t, "use") and i + 1 < ts.len and i >= tree_end) {
             var j = i + 1;
             const start = out.list.items.len;
             try tree(arena, ts, &j, &names, current.scope, t.offset, &out);
@@ -108,6 +108,10 @@ pub fn recoverTokens(arena: std.mem.Allocator, source: []const u8, ts: []const l
         }
     }
     return .{ .specs = try out.list.toOwnedSlice(arena), .unsupported = try unsupported.toOwnedSlice(arena) };
+}
+/// Whether `t` is the keyword `word`, not the name `r#word` spells.
+fn keyword(t: l.Token, comptime word: []const u8) bool {
+    return t.is(word) and t.end - t.offset == word.len;
 }
 /// The scope of the module `name` opens inside `scope`.
 fn nested(arena: std.mem.Allocator, room: *Room, scope: []const u8, name: []const u8) room_module.Error![]const u8 {
@@ -144,7 +148,7 @@ fn tree(arena: std.mem.Allocator, ts: []const l.Token, j: *usize, names: *Names,
             segment_allowed = true;
             continue;
         }
-        if (t.is("as")) {
+        if (keyword(t, "as")) {
             j.* += 1;
             segment_allowed = false;
             continue;
@@ -237,19 +241,19 @@ const Names = struct {
             var pending: ?[]const u8 = null;
             var i: usize = 0;
             while (i < ts.len) : (i += 1) {
-                if (ts[i].is("mod") and i + 1 < ts.len and ts[i + 1].kind == .word) {
+                if (keyword(ts[i], "mod") and i + 1 < ts.len and ts[i + 1].kind == .word) {
                     const name = ts[i + 1].text;
                     try modules.put(arena, name, {});
                     try all.put(arena, name, {});
                     const inline_body = i + 2 < ts.len and ts[i + 2].is("{");
                     try declared.put(arena, try scoped(arena, self.room, scope.name, name), if (inline_body) .here else if (pathAttribute(ts, i)) .path_attribute else .file);
                     if (i + 2 < ts.len and ts[i + 2].is("{")) pending = try nested(arena, self.room, scope.name, name);
-                } else if (ts[i].is("use")) {
+                } else if (keyword(ts[i], "use")) {
                     const start = i + 1;
                     while (i < ts.len and !ts[i].is(";")) : (i += 1) if (ts[i].kind == .word) try all.put(arena, ts[i].text, {});
                     if (scope.module) try bindings(arena, self.room, scope.name, ts[start..i], &bound);
-                } else if (ts[i].is("extern") and i + 2 < ts.len and ts[i + 1].is("crate") and ts[i + 2].kind == .word) {
-                    const alias = i + 4 < ts.len and ts[i + 3].is("as") and ts[i + 4].kind == .word;
+                } else if (keyword(ts[i], "extern") and i + 2 < ts.len and ts[i + 1].is("crate") and ts[i + 2].kind == .word) {
+                    const alias = i + 4 < ts.len and keyword(ts[i + 3], "as") and ts[i + 4].kind == .word;
                     const name = ts[i + (if (alias) @as(usize, 4) else 2)].text;
                     if (alias) try all.put(arena, name, {});
                     try externs.put(arena, try scoped(arena, self.room, scope.name, name), {});
@@ -288,7 +292,7 @@ fn bindings(arena: std.mem.Allocator, room: *Room, scope: []const u8, ts: []cons
             path.parent = last;
             try prefixes.append(arena, path);
             last = "";
-        } else if (ts[i].is("as")) {
+        } else if (keyword(ts[i], "as")) {
             // The alias is the word after it, which takes the name's place.
             last = "";
         } else if (ts[i].kind == .word) {
@@ -332,8 +336,8 @@ const primitives: std.StaticStringMap(void) = .initComptime(.{
 /// keyword a path can start with.
 fn crateName(word: []const u8) bool {
     if (word.len == 0 or !(std.ascii.isLower(word[0]) or word[0] == '_')) return false;
-    if (word[0] != 'c' and word[0] != 's' and word[0] != 'r') return true;
-    for ([_][]const u8{ "crate", "self", "super", "r#crate" }) |keyword| if (std.mem.eql(u8, word, keyword)) return false;
+    if (word[0] != 'c' and word[0] != 's') return true;
+    for ([_][]const u8{ "crate", "self", "super" }) |own| if (std.mem.eql(u8, word, own)) return false;
     return true;
 }
 
