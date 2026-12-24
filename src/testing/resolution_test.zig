@@ -498,7 +498,7 @@ test "a Rust module declared by a raw identifier is the file of its name" {
         .{ .path = "src/type.rs", .text = "pub struct T;" },
     } }).scan(a, .{});
     defer graph.deinit();
-    try f.edge(&graph, "src/lib.rs", "src/type.rs", .import, 1);
+    // The `mod` and the `use`.
     try f.edge(&graph, "src/lib.rs", "src/type.rs", .import, 2);
     for (graph.references()) |ref| try std.testing.expect(ref.resolved);
 }
