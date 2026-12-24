@@ -32,6 +32,9 @@ pub const Reference = struct {
     member: ?[]const u8 = null,
     resolved: bool = false,
     kind: Kind = .import,
+    /// How the source spells it: a Rust `mod` or `use` names a file of its
+    /// own crate where a `rust_crate` names another.
+    form: Form = .literal,
     /// In code no build analyses: a Zig container-level declaration that
     /// nothing reaches, neither a root nor a test.
     dead: bool = false,

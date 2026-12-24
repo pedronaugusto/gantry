@@ -404,7 +404,7 @@ fn readSources(gpa: std.mem.Allocator, arena: std.mem.Allocator, g: *Graph, opti
                     try progress.tolerate(err);
                     break :unresolved &.{};
                 };
-                try refs.append(arena, .{ .from = p, .name = if (prior != null) spec.name else try arena.dupe(u8, spec.name), .offset = spec.offset, .member = if (spec.member) |member| (if (prior != null) member else try arena.dupe(u8, member)) else null, .resolved = targets.len > 0, .kind = kind, .dead = spec.dead });
+                try refs.append(arena, .{ .from = p, .name = if (prior != null) spec.name else try arena.dupe(u8, spec.name), .offset = spec.offset, .member = if (spec.member) |member| (if (prior != null) member else try arena.dupe(u8, member)) else null, .resolved = targets.len > 0, .kind = kind, .form = spec.form, .dead = spec.dead });
                 if (spec.member != null) continue;
                 if (language == .python and options.python_initializers == .explicit and spec.python_base and !spec.star) {
                     var children: usize = 0;

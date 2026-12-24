@@ -73,6 +73,17 @@ test "Rust crates join Cargo.toml through use paths, extern crates and paths in 
     try expectFindings(&graph, .{ .name = "deps" }, &.{ "libc", "rand" }, &.{"unused_crate"});
 }
 
+test "a Rust module declaration names a file of its crate, never a package of the same name" {
+    var graph = try (f.Fixture{ .items = &.{
+        .{ .path = "Cargo.toml", .text = "[dependencies]\nlog = \"1\"\n" },
+        .{ .path = "src/lib.rs", .text = "mod log;\nmod generated;\nuse generated::Table;\n" },
+        .{ .path = "src/log.rs", .text = "" },
+    } }).scan(a, .{});
+    defer graph.deinit();
+    try expectFindings(&graph, .{ .name = "deps" }, &.{}, &.{"log"});
+    try eq(g.frontend.Form.rust_mod, graph.references()[0].form);
+}
+
 test "Go imports join go.mod by the longest module path, indirect requirements aside" {
     var graph = try (f.Fixture{ .items = &.{
         .{ .path = "go.mod", .text = "module example.org/app\nrequire (\n\tgithub.com/x/y v1.0.0\n\tgithub.com/x/y/v2 v2.0.0\n\tgithub.com/z/w v1.0.0 // indirect\n\tgithub.com/q/r v1.0.0\n)\n" },

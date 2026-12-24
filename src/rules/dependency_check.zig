@@ -276,6 +276,9 @@ pub fn check(arena: std.mem.Allocator, g: anytype, rule: engine.DependencyRule, 
         // A resolved import still uses its declaration: a Go `replace` or
         // workspace member, a Zig path dependency under a named module.
         if (!from.matches(ref.from)) continue;
+        // A Rust `mod`, and a path from this crate's own modules, name a file
+        // of the crate, never a package.
+        if (ref.form == .rust_mod or ref.form == .rust_use) continue;
         const e = Ecosystem.of(languageOf(ref.from) orelse continue) orelse continue;
         const package = packageOf(e, ref.name) orelse continue;
         const manifests = Lookup.find(governing, e, ref.from) orelse continue;
