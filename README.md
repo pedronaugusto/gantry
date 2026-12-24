@@ -138,7 +138,9 @@ beside the file. A `use` path rooted at a file module the current module
 declares (`mod util; use util::Thing;`) resolves to it, as rustc's 2018 paths do; beside an
 `extern crate` of that name it gives no edge, since rustc rejects both. A path rooted at a crate's name (`use serde::X`, `extern crate
 libc`, `serde_json::to_string` in code or an attribute) is an unresolved reference, once
-per file, unless a `use`, module or alias of the file brought the name in.
+per file, unless a `use`, module or alias of the file brought the name in; a `use` path
+rooted at a name another `use` of its module binds (`use std::io; use io::Read;`) is that
+one's, and no reference of its own.
 
 Rust test classification propagates through file modules; owned recovered operands let it share each available source read with import resolution.
 

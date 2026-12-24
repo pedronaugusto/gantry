@@ -184,6 +184,9 @@ fn emit(arena: std.mem.Allocator, raw: []const u8, names: *Names, scope: []const
                 return;
             }
         }
+        // A name another `use` of the module binds (`use std::io; use
+        // io::Read;`) leads where that one does, which is recorded there.
+        if (found.bound.contains(key) and !found.externs.contains(key)) return;
         // A module declared in another module is not in scope here: the
         // name is an extern crate's, as rustc reads it.
     }
@@ -214,6 +217,9 @@ const Names = struct {
         declared: std.StringHashMapUnmanaged(enum { file, here, path_attribute }),
         /// `extern crate` names, or their aliases, by `scope\x00name`.
         externs: std.StringHashMapUnmanaged(void),
+        /// What a module's own `use` declarations bind, by `scope\x00name`,
+        /// but a name its path starts with, which is the crate's still.
+        bound: std.StringHashMapUnmanaged(void),
     };
     fn get(self: *Names, arena: std.mem.Allocator) room_module.Error!*const Found {
         if (self.found == null) {
@@ -222,9 +228,12 @@ const Names = struct {
             var modules: std.StringHashMapUnmanaged(void) = .empty;
             var declared: @FieldType(Found, "declared") = .empty;
             var externs: std.StringHashMapUnmanaged(void) = .empty;
-            // Module scopes as recovery tracks them: only `mod name {` opens one.
-            var scopes: std.ArrayList([]const u8) = .empty;
-            var scope: []const u8 = "";
+            var bound: std.StringHashMapUnmanaged(void) = .empty;
+            // Module scopes as recovery tracks them: only `mod name {` opens
+            // one, and a `use` in any other brace binds for that block alone.
+            const Scope = struct { name: []const u8, module: bool };
+            var scopes: std.ArrayList(Scope) = .empty;
+            var scope: Scope = .{ .name = "", .module = true };
             var pending: ?[]const u8 = null;
             var i: usize = 0;
             while (i < ts.len) : (i += 1) {
@@ -233,29 +242,61 @@ const Names = struct {
                     try modules.put(arena, name, {});
                     try all.put(arena, name, {});
                     const inline_body = i + 2 < ts.len and ts[i + 2].is("{");
-                    try declared.put(arena, try scoped(arena, self.room, scope, name), if (inline_body) .here else if (pathAttribute(ts, i)) .path_attribute else .file);
-                    if (i + 2 < ts.len and ts[i + 2].is("{")) pending = try nested(arena, self.room, scope, name);
+                    try declared.put(arena, try scoped(arena, self.room, scope.name, name), if (inline_body) .here else if (pathAttribute(ts, i)) .path_attribute else .file);
+                    if (i + 2 < ts.len and ts[i + 2].is("{")) pending = try nested(arena, self.room, scope.name, name);
                 } else if (ts[i].is("use")) {
+                    const start = i + 1;
                     while (i < ts.len and !ts[i].is(";")) : (i += 1) if (ts[i].kind == .word) try all.put(arena, ts[i].text, {});
+                    if (scope.module) try bindings(arena, self.room, scope.name, ts[start..i], &bound);
                 } else if (ts[i].is("extern") and i + 2 < ts.len and ts[i + 1].is("crate") and ts[i + 2].kind == .word) {
                     const alias = i + 4 < ts.len and ts[i + 3].is("as") and ts[i + 4].kind == .word;
                     const name = ts[i + (if (alias) @as(usize, 4) else 2)].text;
                     if (alias) try all.put(arena, name, {});
-                    try externs.put(arena, try scoped(arena, self.room, scope, name), {});
+                    try externs.put(arena, try scoped(arena, self.room, scope.name, name), {});
                 } else if (ts[i].is("{")) {
                     try scopes.append(arena, scope);
-                    scope = pending orelse scope;
+                    scope = .{ .name = pending orelse scope.name, .module = pending != null };
                     pending = null;
                 } else if (ts[i].is("}")) {
-                    scope = scopes.pop() orelse "";
+                    scope = scopes.pop() orelse .{ .name = "", .module = true };
                     pending = null;
                 } else if (ts[i].is(";")) pending = null;
             }
-            self.found = .{ .all = all, .modules = modules, .declared = declared, .externs = externs };
+            self.found = .{ .all = all, .modules = modules, .declared = declared, .externs = externs, .bound = bound };
         }
         return &self.found.?;
     }
 };
+/// The names the `use` tree `ts` binds in `scope`: each path's last segment,
+/// the one before a `self`, or its alias.
+fn bindings(arena: std.mem.Allocator, room: *Room, scope: []const u8, ts: []const l.Token, bound: *std.StringHashMapUnmanaged(void)) room_module.Error!void {
+    // Where a path read inside a brace starts, and the segment before it.
+    const Prefix = struct { root: []const u8 = "", parent: []const u8 = "" };
+    var prefixes: std.ArrayList(Prefix) = .empty;
+    var path: Prefix = .{};
+    var last: []const u8 = "";
+    var i: usize = 0;
+    while (true) : (i += 1) {
+        const end = i >= ts.len or ts[i].is(",") or ts[i].is("}");
+        if (end) {
+            const name = if (std.mem.eql(u8, last, "self")) path.parent else last;
+            if (name.len > 0 and !std.mem.eql(u8, name, "_") and !std.mem.eql(u8, name, path.root)) try bound.put(arena, try scoped(arena, room, scope, name), {});
+            if (i >= ts.len) return;
+            if (ts[i].is("}")) path = prefixes.pop() orelse .{} else path = prefixes.last() orelse .{};
+            last = "";
+        } else if (ts[i].is("{")) {
+            path.parent = last;
+            try prefixes.append(arena, path);
+            last = "";
+        } else if (ts[i].is("as")) {
+            // The alias is the word after it, which takes the name's place.
+            last = "";
+        } else if (ts[i].kind == .word) {
+            last = ts[i].text;
+            if (path.root.len == 0) path.root = last;
+        } else if (ts[i].is("*")) last = "";
+    }
+}
 /// Whether `#[path = ...]` stands right before the `mod` at `i`.
 fn pathAttribute(ts: []const l.Token, i: usize) bool {
     if (i == 0 or !ts[i - 1].is("]")) return false;

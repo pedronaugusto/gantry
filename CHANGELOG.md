@@ -53,6 +53,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A string token rule compares a JavaScript string by the value JavaScript gives it: `'<\/script>'` is `</script>`, a surrogate pair is one character, and a line continued with a backslash is joined, as it is in Python, C and Rust. Java's surrogate pairs and `\s`, and Nim's `\c` and `\l`, are read too.
 - `path.normalize` refuses a path that starts with a drive once `.` and `..` are resolved (`./C:/x`, `a/../C:/x`). It returned `C:/x`, which it refuses itself.
 - A Zig container with very many fields named as a declaration of the file is read in time that grows with its length, not with its square.
+- A Rust `use` path rooted at a name another `use` of the module binds (`use std::io; use io::Read;`) is no reference to a crate `io`, which a dependency rule reported as `undeclared`.
 
 ## [0.5.3] - 2026-12-23
 

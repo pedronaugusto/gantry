@@ -83,6 +83,26 @@ test "a path from a Rust primitive type names no crate" {
     try expectFindings(&graph, .{ .name = "deps" }, &.{"rand"}, &.{});
 }
 
+test "a Rust use path through a name another use binds names no crate" {
+    var graph = try (f.Fixture{ .items = &.{
+        .{ .path = "Cargo.toml", .text = "[package]\nname = \"p\"\n" },
+        .{ .path = "src/lib.rs", .text =
+        \\use std::{io, net::{self, tcp as wire}};
+        \\use io::Read; use net::IpAddr; use wire::Stream;
+        \\mod util;
+        \\mod inner { use crate::util; use util::Thing; }
+        \\// Each of these is the crate's own name, or bound elsewhere.
+        \\use serde; use serde::Serialize; use anyhow::{self, anyhow}; use anyhow::Result;
+        \\mod other { use io::Write; }
+        \\fn f() { use std::fmt; }
+        \\use fmt::Display;
+        },
+        .{ .path = "src/util.rs", .text = "" },
+    } }).scan(a, .{});
+    defer graph.deinit();
+    try expectFindings(&graph, .{ .name = "deps" }, &.{ "serde", "anyhow", "io", "fmt" }, &.{});
+}
+
 test "a Rust module declaration names a file of its crate, never a package of the same name" {
     var graph = try (f.Fixture{ .items = &.{
         .{ .path = "Cargo.toml", .text = "[dependencies]\nlog = \"1\"\n" },
