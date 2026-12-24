@@ -583,7 +583,7 @@ test "a declaration's scope follows its manifest's groups" {
     try eq(Scope.development, (try find(cargo, "b")).scope());
     try eq(Scope.build, (try find(cargo, "c")).scope());
     try eq(Scope.development, (try find(cargo, "d")).scope());
-    try eq(Scope.runtime, (try find(cargo, "e")).scope());
+    try eq(Scope.workspace, (try find(cargo, "e")).scope());
     const py = try g.manifests.parse(aa, "pyproject.toml",
         \\[project]
         \\dependencies = ["a"]

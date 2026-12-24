@@ -15,11 +15,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `Dependency.Scope.override` is new, an entry of `.overrides`: the root's word on which copy of a package is built, and no dependency. A switch over every scope needs its prong, and a reader of what a package depends on passes it over, as a dependency rule does.
 - `ImportExpression.zon_dependencies` is new, a `.dev_dependencies`, `.tools` or `.overrides` that is no list of packages: a switch over every value needs its prong, and `strict_imports` refuses it.
 - A path pattern without `/` names a file of the graph's root. It matched the last component of a path at any depth: write `**/main.zig` for that. This is so wherever gantry reads a path pattern: every rule, `Options.test_paths`, a named module's `from`, a report's layers, `rules.matches` and `rules.Globs`.
+- `Dependency.Scope.workspace` is new, an entry of a `Cargo.toml`'s `[workspace.dependencies]`, which was `runtime`: what the workspace's members may inherit, and no dependency of the package at its root. A switch over every scope needs its prong.
 
 ### Added
 
 - `manifests.zon_lists`: the fields of a `build.zig.zon` that list packages, Zig's own first.
 - `Reference.form`: how the source spells a reference, a `gantry.frontend.Form`, such as a Rust `mod`, a `use` path or a crate's name.
+- `Dependency.Scope.depends`: whether the package depends on what is declared so, false for `override` and `workspace`.
 
 ### Changed
 
@@ -43,6 +45,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A Python line that repeats `from` with no `import` takes time and memory in proportion to its length. Both grew with its square.
 - A Python file with `__all__` and many `from` imports, or with many `if TYPE_CHECKING:` blocks, is read in time that grows with its length, not with its square.
 - A member rule sees uses through a Zig import declared `pub`, `export` or `threadlocal`, or after a file's fields: `pub const p = @import("proto"); p.mirror` passed one that forbids `mirror`.
+- A dependency rule no longer reports an entry of `[workspace.dependencies]` as `unused` by the package at the workspace's root, nor takes one as that package's own declaration.
 
 ## [0.5.3] - 2026-12-23
 

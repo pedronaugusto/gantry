@@ -144,6 +144,18 @@ test "an override declares no dependency: an import of its package is undeclared
     try expectFindings(&graph, .{ .name = "deps", .names = &.{.{ .import = "deep", .package = "idle" }} }, &.{"deep"}, &.{});
 }
 
+test "what a Cargo workspace's members may inherit is no dependency of the package at its root" {
+    var graph = try (f.Fixture{ .items = &.{
+        .{ .path = "Cargo.toml", .text = "[package]\nname = \"app\"\n[workspace]\nmembers = [\"crates/x\"]\n[workspace.dependencies]\nserde = \"1\"\n[workspace.dependencies.rand]\nversion = \"1\"\n[dependencies]\nlog.workspace = true\n" },
+        .{ .path = "src/main.rs", .text = "fn main() { rand::random(); }" },
+        .{ .path = "crates/x/Cargo.toml", .text = "[package]\nname = \"x\"\n[dependencies]\nserde.workspace = true\n" },
+        .{ .path = "crates/x/src/lib.rs", .text = "use serde::Serialize;" },
+    } }).scan(a, .{});
+    defer graph.deinit();
+    try eq(4, graph.dependencies().len);
+    try expectFindings(&graph, .{ .name = "deps", .unused = &.{ .runtime, .workspace } }, &.{"rand"}, &.{"log"});
+}
+
 test "a manifest's own package is never undeclared, by the name its ecosystem imports it" {
     var graph = try (f.Fixture{
         .items = &.{

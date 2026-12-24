@@ -54,7 +54,7 @@ pub const Token = struct {
     column: usize,
 };
 /// One declared dependency, as its manifest spells it, or an entry of a ZON
-/// `overrides`, which is none (`Scope.override`).
+/// `overrides` or a Cargo workspace's table, which are none (`Scope.depends`).
 pub const Dependency = struct {
     manifest: []const u8,
     name: []const u8,
@@ -111,6 +111,16 @@ pub const Dependency = struct {
         /// of a package is built, whichever package of the graph asks for it.
         /// A reader of what a package depends on passes it over.
         override,
+        /// Not a dependency: Cargo `workspace.dependencies`, what the members
+        /// of a workspace inherit where they ask for it by name
+        /// (`serde.workspace = true`, which is their dependency). The package
+        /// at the root depends on none of it by the table alone.
+        workspace,
+
+        /// Whether the package depends on what is declared so.
+        pub fn depends(s: Scope) bool {
+            return s != .override and s != .workspace;
+        }
     };
 
     /// The scope its group puts it in. A Cargo target table
@@ -153,6 +163,7 @@ pub const Dependency = struct {
             return .runtime;
         }
         if (std.mem.eql(u8, manifest, "Cargo.toml")) {
+            if (std.mem.startsWith(u8, dep.group, "workspace.dependencies")) return .workspace;
             var parts = std.mem.splitScalar(u8, dep.group, '.');
             while (parts.next()) |part| {
                 if (std.mem.eql(u8, part, "dependencies")) return .runtime;
