@@ -61,8 +61,15 @@ pub fn recoverTokens(arena: std.mem.Allocator, source: []const u8, ts: []const l
             try unsupported.append(arena, .{ .offset = t.offset, .expression = .rust_include });
         const inner = t.is("#") and i + 2 < ts.len and ts[i + 1].is("!") and ts[i + 2].is("[");
         if (inner or (t.is("#") and i + 1 < ts.len and ts[i + 1].is("["))) {
+            // To its own `]`: `#[case([1], 2)]` holds brackets.
             var j = i + 1;
-            while (j < ts.len and !ts[j].is("]")) : (j += 1) {}
+            var open: usize = 0;
+            while (j < ts.len) : (j += 1) {
+                if (ts[j].is("[")) open += 1;
+                if (!ts[j].is("]")) continue;
+                open -= 1;
+                if (open == 0) break;
+            }
             const begin = i + (if (inner) @as(usize, 3) else 2);
             // `#[tokio::main]`, `#[derive(serde::Serialize)]`.
             for (i + 1..j) |k| if (crateRoot(ts, k) and !(try names.get(arena)).all.contains(ts[k].text)) try noteCrate(arena, ts[k], if (current.test_item) &test_crates else &crates, .{ .name = "", .offset = 0, .kind = if (current.test_item) .@"test" else .import, .scope = current.scope }, &out);

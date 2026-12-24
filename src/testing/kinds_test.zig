@@ -76,6 +76,7 @@ test "Rust cfg test marks what follows it to its end and no further" {
         .{ "fn f(#[cfg(test)] a: u8) -> x::R {}", .import },
         .{ "fn f() { match v { #[cfg(test)] 1 => a < b, _ => x::f() } }", .import },
         .{ "#[cfg(test)] static A: Map<u8, x::A> = f(1, 2);", .@"test" },
+        .{ "#[cfg(test)] #[case([1], [2; 3])] fn f() { x::f() }", .@"test" },
     }) |case| {
         var found = try f.imports(a, .rust, case[0]);
         defer found.deinit();

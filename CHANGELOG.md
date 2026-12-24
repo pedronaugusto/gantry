@@ -63,6 +63,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - With `python_initializers = .explicit` a Python file of very many `from … import` lines is scanned in time that grows with its length, not with its square.
 - `walk` lists the files and enters the directories of a filesystem that names its entries without their kind (some NFS, XFS and FUSE mounts). It passed over them without an error.
 - What a Rust `#[cfg(test)]` marks ends where the marked thing does: the `;` of an array type in a signature no longer ends it before the body, and a marked field, variant, parameter or match arm no longer makes the ones after it `test`.
+- A Rust attribute with brackets inside (`#[case([1], [2; 3])]`) is read to its own end. The rest of it was read as code, and could end what a `#[cfg(test)]` before it marks.
 - Objective-C's `#import` is read as `#include` is: `.m` and `.mm` files gave no edges for it, and no record. `#include_next` is an unsupported construct, where nothing said it was passed over.
 
 ## [0.5.3] - 2026-12-23
