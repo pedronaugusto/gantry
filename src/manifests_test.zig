@@ -66,6 +66,13 @@ test "package JSON retains all declaration groups and requirements" {
     try std.testing.expectEqualStrings("2", deps[1].requirement);
     try std.testing.expectEqualStrings("optionalDependencies", deps[3].group);
 }
+test "the last of a package.json's repeated keys counts, as npm reads it" {
+    var arena: std.heap.ArenaAllocator = .init(a);
+    defer arena.deinit();
+    const deps = try g.manifests.parse(arena.allocator(), "package.json", "{\"scripts\":{\"t\":\"1\",\"t\":\"2\"},\"dependencies\":{\"x\":\"1\",\"x\":\"2\"}}");
+    try eq(1, deps.len);
+    try std.testing.expectEqualStrings("2", deps[0].requirement);
+}
 test "ZON comments nested braces quoted names and misleading strings" {
     var arena: std.heap.ArenaAllocator = .init(a);
     defer arena.deinit();

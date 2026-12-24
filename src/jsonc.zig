@@ -1,4 +1,5 @@
-//! JSON with comments and trailing commas; source-language syntax stays invalid.
+//! JSON with comments and trailing commas; source-language syntax stays
+//! invalid. The last of a repeated key's values counts, as for JavaScript.
 const std = @import("std");
 
 /// A leading byte order mark is skipped, as `tsc` and npm skip it.
@@ -37,7 +38,7 @@ pub fn parse(arena: std.mem.Allocator, scratch: std.mem.Allocator, text: []const
         i += 1;
     }
     // Every way the bytes fail to be JSON is one syntax error.
-    return std.json.parseFromSliceLeaky(std.json.Value, arena, clean, .{ .allocate = .alloc_always }) catch |err| switch (err) {
+    return std.json.parseFromSliceLeaky(std.json.Value, arena, clean, .{ .allocate = .alloc_always, .duplicate_field_behavior = .use_last }) catch |err| switch (err) {
         error.OutOfMemory => error.OutOfMemory,
         else => error.SyntaxError,
     };

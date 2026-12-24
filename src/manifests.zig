@@ -94,9 +94,9 @@ pub fn readSupported(arena: std.mem.Allocator, path: []const u8, text: []const u
 /// The declarations into `out`, and the package's own name (`Declarations.name`),
 /// as each reader below gives them.
 fn json(arena: std.mem.Allocator, path: []const u8, text: []const u8, out: *std.ArrayList(t.Dependency)) ReadSupportedError!?[]const u8 {
-    // npm skips a leading byte order mark.
+    // npm skips a leading byte order mark, and takes a repeated key's last value.
     const body = if (std.mem.startsWith(u8, text, l.bom)) text[l.bom.len..] else text;
-    const value = std.json.parseFromSliceLeaky(std.json.Value, arena, body, .{}) catch |err| switch (err) {
+    const value = std.json.parseFromSliceLeaky(std.json.Value, arena, body, .{ .duplicate_field_behavior = .use_last }) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         else => return error.InvalidManifest,
     };

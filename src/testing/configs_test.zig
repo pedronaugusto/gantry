@@ -154,6 +154,16 @@ test "TS path aliases reach type-only imports and import types in declaration fi
     try std.testing.expectEqual(3, graph.edges().len);
 }
 
+test "the last of a config's repeated keys counts, as tsc reads it" {
+    var graph = try (f.Fixture{ .items = &.{
+        .{ .path = "tsconfig.json", .text = "{\"compilerOptions\":{\"strict\":true,\"strict\":true,\"paths\":{\"@/*\":[\"gone/*\"]},\"paths\":{\"@/*\":[\"src/*\"]}}}" },
+        .{ .path = "app.ts", .text = "import '@/a';" },
+        .{ .path = "src/a.ts" },
+    } }).scan(a, .{});
+    defer graph.deinit();
+    try std.testing.expectEqual(0, graph.invalid().len);
+    try f.edge(&graph, "app.ts", "src/a.ts", .import, 1);
+}
 test "an empty or truncated config is a syntax error like any other" {
     // Found by the config fuzz property: the JSON reader's own errors
     // escaped the scan for input that ends early.
