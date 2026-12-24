@@ -264,8 +264,9 @@ fn pathAttribute(ts: []const l.Token, i: usize) bool {
     return k + 1 < i and ts[k + 1].is("path");
 }
 /// A word a path starts with, `name::`, that could name a crate: not
-/// after `::`, `.` or `$`, and not a function called with `::<`. The
-/// caller rules out names the file brought in itself.
+/// after `::`, `.` or `$`, not a function called with `::<`, and not a
+/// primitive type (`u32::MAX`). The caller rules out names the file brought
+/// in itself.
 fn crateRoot(ts: []const l.Token, i: usize) bool {
     const t = ts[i];
     // `::` first: most words are not followed by one.
@@ -274,8 +275,18 @@ fn crateRoot(ts: []const l.Token, i: usize) bool {
     // `..` of a range or a struct update starts an expression.
     if (i > 0 and (l.memberDot(ts, i - 1) or ts[i - 1].is(":") or ts[i - 1].is("$"))) return false;
     if (ts[i + 3].is("<")) return false;
-    return t.kind == .word and crateName(t.text);
+    return t.kind == .word and crateName(t.text) and !primitives.has(t.text);
 }
+/// The types every scope has, whose names shadow no crate a `use` spells.
+const primitives: std.StaticStringMap(void) = .initComptime(.{
+    .{"bool"}, .{"char"}, .{"str"},
+    .{"u8"},   .{"u16"},  .{"u32"},
+    .{"u64"},  .{"u128"}, .{"usize"},
+    .{"i8"},   .{"i16"},  .{"i32"},
+    .{"i64"},  .{"i128"}, .{"isize"},
+    .{"f16"},  .{"f32"},  .{"f64"},
+    .{"f128"},
+});
 /// A crate's name as code spells it: lower case or `_` first, and not a
 /// keyword a path can start with.
 fn crateName(word: []const u8) bool {

@@ -73,6 +73,16 @@ test "Rust crates join Cargo.toml through use paths, extern crates and paths in 
     try expectFindings(&graph, .{ .name = "deps" }, &.{ "libc", "rand" }, &.{"unused_crate"});
 }
 
+test "a path from a Rust primitive type names no crate" {
+    var graph = try (f.Fixture{ .items = &.{
+        .{ .path = "Cargo.toml", .text = "[package]\nname = \"p\"\n" },
+        .{ .path = "src/lib.rs", .text = "#[doc = u8::X] pub fn f() -> u32 { let _ = str::from_utf8(b\"\"); let _ = f64::consts::PI; char::from(1); u32::MAX + rand::random() }" },
+    } }).scan(a, .{});
+    defer graph.deinit();
+    try eq(1, graph.references().len);
+    try expectFindings(&graph, .{ .name = "deps" }, &.{"rand"}, &.{});
+}
+
 test "a Rust module declaration names a file of its crate, never a package of the same name" {
     var graph = try (f.Fixture{ .items = &.{
         .{ .path = "Cargo.toml", .text = "[dependencies]\nlog = \"1\"\n" },

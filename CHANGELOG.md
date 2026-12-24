@@ -36,6 +36,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `[[1]](notes.md)` in Markdown, a link whose text is in brackets, is a link to `notes.md`. It was read as a wiki link to `1`.
 - A dependency rule reports nothing against a manifest that does not parse, which `graph.invalid()` names: every import it governs was `undeclared`. Neither it nor one the reader gave no bytes for (`graph.unread()`) hands its files to a manifest in a folder above, which declares nothing for them.
 - A dependency rule takes no Rust `mod name;`, nor a `use` rooted at a module of its file, for the package `name`: one with no selected file was `undeclared`, and one named as a declared crate hid that the crate is unused.
+- A Rust path from a primitive type (`u32::MAX`, `str::from_utf8`) names no crate. A dependency rule reported `u32` as `undeclared`.
 
 ## [0.5.3] - 2026-12-23
 
