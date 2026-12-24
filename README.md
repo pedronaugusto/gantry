@@ -133,15 +133,16 @@ caller inputs; JS/TS aliases come from selected local configs; Python initialize
 literal star-reexport handling are selectable; Go uses selected module/workspace routing
 and optional target constraints. Rust resolves file modules and crate-relative use paths
 without macro expansion; a `crate::` or `super::` path to an item leads to the file of the
-module that holds it, the crate's `lib.rs` or `main.rs` or the parent's. A package's `build.rs` and the files of its `tests`, `benches`,
-`examples` and `src/bin` are crates of their own, as Cargo finds them, whose modules lie
-beside the file. A `use` path rooted at a file module the current module
-declares (`mod util; use util::Thing;`) resolves to it, as rustc's 2018 paths do; beside an
-`extern crate` of that name it gives no edge, since rustc rejects both. A path rooted at a crate's name (`use serde::X`, `extern crate
-libc`, `serde_json::to_string` in code or an attribute) is an unresolved reference, once
-per file, unless a `use`, module or alias of the file brought the name in; a `use` path
-rooted at a name another `use` of its module binds (`use std::io; use io::Read;`) is that
-one's, and no reference of its own.
+module that holds it, the crate's `lib.rs` or `main.rs` or the parent's. A package's
+`build.rs` and the files of its `tests`, `benches`, `examples` and `src/bin` are crates of
+their own, as Cargo finds them, whose modules lie beside the file. A `use` path rooted at a
+file module the current module declares (`mod util; use util::Thing;`) resolves to it, as
+rustc's 2018 paths do; beside an `extern crate` of that name it gives no edge, since rustc rejects both. A path rooted at a
+crate's name is an unresolved reference: each `use serde::X` and `extern crate libc`, and in
+code or an attribute (`serde_json::to_string`) the first of each crate and kind in the file,
+unless a `use`, module or alias of the file brought the name in or it is a primitive type's.
+A `use` path rooted at a name another `use` of its module binds (`use std::io; use
+io::Read;`) is that one's, and no reference of its own.
 
 Rust test classification propagates through file modules; owned recovered operands let it share each available source read with import resolution.
 
@@ -320,8 +321,9 @@ streams it lexes for imports (`graph.tokens()`, with path, line and byte column)
 `check` reports those outside the owners, or `error.UnscannedToken` for a rule the scan
 did not record. A Go backquoted string and a Python `r''` one are compared as written, with
 their backslashes. Comments, character literals, numbers, JavaScript templates, the raw
-strings of C++, Rust and Nim, and Zig's `\\` lines and triple-quoted strings never match. A Zig `@"name"` is one identifier, at the offset of its `@`, and a Rust
-`r#name` is the identifier `name`, at the offset of its `r`.
+strings of C++, Rust and Nim, Zig's `\\` lines and triple-quoted strings never match. A Zig
+`@"name"` is one identifier, at the offset of its `@`, and a Rust `r#name` is the identifier
+`name`, at the offset of its `r`.
 
 
 ### Reports

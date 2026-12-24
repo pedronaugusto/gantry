@@ -16,6 +16,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `ImportExpression.zon_dependencies` is new, a `.dev_dependencies`, `.tools` or `.overrides` that is no list of packages: a switch over every value needs its prong, and `strict_imports` refuses it.
 - A path pattern without `/` names a file of the graph's root. It matched the last component of a path at any depth: write `**/main.zig` for that. This is so wherever gantry reads a path pattern: every rule, `Options.test_paths`, a named module's `from`, a report's layers, `rules.matches` and `rules.Globs`.
 - `Dependency.Scope.workspace` is new, an entry of a `Cargo.toml`'s `[workspace.dependencies]`, which was `runtime`: what the workspace's members may inherit, and no dependency of the package at its root. A switch over every scope needs its prong.
+- `gantry.zig_build.notification` fails with the new `gantry.zig_build.NotificationError`, which has no `EndOfStream` (output cut short is `TruncatedProtocolFrame`), and `gantry.zig_build.modules`, `gantry.zig_build.packagePath` and `gantry.zig_build.named` with `std.mem.Allocator.Error` alone. A switch over their errors drops the prongs for others.
 
 ### Added
 
@@ -29,7 +30,6 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - A `build.zig.zon` is read as Zig reads one, from its syntax tree. A field gantry does not read is held to its syntax
   alone: a call, a sum, an undefined escape or a name given twice there is accepted, where it made the manifest invalid.
-- `gantry.zig_build.modules`, `packagePath` and `named` fail with `std.mem.Allocator.Error` alone, and `notification` with `NotificationError`, which has no `EndOfStream`: output cut short is `TruncatedProtocolFrame`. A switch over their errors drops the prongs for others.
 
 ### Fixed
 
