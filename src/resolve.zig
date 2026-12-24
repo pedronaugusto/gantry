@@ -35,6 +35,8 @@ pub const Context = struct {
     ts_configs: []const tsconfig_module.Config = &.{},
     nim_configs: []const config_module_.Config = &.{},
     java_packages: *const std.StringHashMapUnmanaged(std.ArrayList([]const u8)) = &.empty,
+    /// The length of the longest of their names: a longer prefix is none.
+    java_longest: usize = std.math.maxInt(usize),
     /// The selected file `name` and one of `suffixes` spell under `root`. A
     /// miss frees what it allocated, newest first, so that a long name tried
     /// many ways keeps nothing in an arena.

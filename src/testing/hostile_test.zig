@@ -7,7 +7,14 @@ const aegis = @import("aegis");
 const f = @import("support.zig");
 const a = std.testing.allocator;
 
-const Case = struct { path: []const u8, head: []const u8 = "", unit: []const u8, tail: []const u8 = "" };
+const Case = struct {
+    path: []const u8,
+    head: []const u8 = "",
+    unit: []const u8,
+    tail: []const u8 = "",
+    /// A file selected with it.
+    beside: ?f.Item = null,
+};
 const cases = [_]Case{
     .{ .path = "a.md", .unit = "[[" },
     .{ .path = "a.md", .unit = "](<" },
@@ -43,6 +50,7 @@ const cases = [_]Case{
     .{ .path = "a.nim", .unit = "import a/[" },
     .{ .path = "A.java", .unit = "import " },
     .{ .path = "A.java", .unit = "Class.forName(" },
+    .{ .path = "A.java", .head = "import a", .unit = ".a", .tail = ";", .beside = .{ .path = "P.java", .text = "package p;" } },
     .{ .path = "build.gradle", .unit = "dependencies {" },
     .{ .path = "build.gradle", .unit = "\"${" },
     .{ .path = "build.gradle.kts", .unit = "dependencies { implementation(" },
@@ -98,7 +106,9 @@ fn run(case: Case, units: usize) !Cost {
     try text.appendSlice(a, case.head);
     for (0..units) |_| try text.appendSlice(a, case.unit);
     try text.appendSlice(a, case.tail);
-    const fixture: f.Fixture = .{ .items = &.{.{ .path = case.path, .text = text.items }} };
+    const item: f.Item = .{ .path = case.path, .text = text.items };
+    const items = [_]f.Item{ item, case.beside orelse item };
+    const fixture: f.Fixture = .{ .items = items[0..if (case.beside == null) 1 else 2] };
     const io = std.testing.io;
     var best: ?Cost = null;
     for (0..3) |_| {

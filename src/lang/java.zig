@@ -82,6 +82,7 @@ pub fn resolve(c: anytype, from: []const u8, spec: Spec) types.ResolveError![]co
     }
     var end = name.len;
     while (std.mem.findScalarLast(u8, name[0..end], '.')) |dot| : (end = dot) {
+        if (dot > c.java_longest) continue;
         const files = c.java_packages.get(name[0..dot]) orelse continue;
         const simple = name[dot + 1 .. end];
         var out: std.ArrayList([]const u8) = .empty;

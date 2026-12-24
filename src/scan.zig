@@ -248,7 +248,10 @@ fn fill(gpa: std.mem.Allocator, w: std.mem.Allocator, g: *Graph, reader: anytype
         try test_files.put(w, file, {});
         break;
     };
+    var java_longest: usize = 0;
     const java_packages = if (code_enabled) try packages_module.index(w, gpa, a, g.paths, options.frontends, reader, Reader.readFile, cached, progress, &recorder) else std.StringHashMapUnmanaged(std.ArrayList([]const u8)).empty;
+    var java_names = java_packages.keyIterator();
+    while (java_names.next()) |name| java_longest = @max(java_longest, name.len);
     const reexports = if (options.python_star_reexports) try exports_module.index(w, gpa, a, g.paths, options.frontends, base_ctx, reader, Reader.readFile, cached, progress, &recorder) else std.StringHashMapUnmanaged([]const []const u8).empty;
     // Edges wait as path positions outside graph storage: a quarter of an
     // `Edge`, and their outgrown buffers go back to the allocator.
@@ -256,7 +259,7 @@ fn fill(gpa: std.mem.Allocator, w: std.mem.Allocator, g: *Graph, reader: anytype
     var edges: std.ArrayList(Graph.Pending) = .empty;
     defer edges.deinit(gpa);
     var refs: std.ArrayList(Reference) = .empty;
-    try readSources(gpa, a, g, options, reader, scratch, progress, &recorder, cached, .{ .code_enabled = code_enabled, .inactive = inactive, .base_ctx = base_ctx, .test_files = test_files, .reexports = reexports, .java_packages = java_packages, .index = index, .position = position }, &edges, &refs, &unsupported);
+    try readSources(gpa, a, g, options, reader, scratch, progress, &recorder, cached, .{ .code_enabled = code_enabled, .inactive = inactive, .base_ctx = base_ctx, .test_files = test_files, .reexports = reexports, .java_packages = java_packages, .java_longest = java_longest, .index = index, .position = position }, &edges, &refs, &unsupported);
     return finish(a, g, options.manifests, reader, progress, &recorder, edges.items, &refs, &deps, &unsupported);
 }
 
@@ -374,6 +377,7 @@ fn readSources(gpa: std.mem.Allocator, arena: std.mem.Allocator, g: *Graph, opti
         ctx.allocator = s;
         ctx.python_reexports = &indexes.reexports;
         ctx.java_packages = &indexes.java_packages;
+        ctx.java_longest = indexes.java_longest;
         const from: t.NodeId = .fromRaw(@intCast(file_index)); // safe: positions validates g.paths.len fits u32.
         if (lexed and !code) {
             progress.at(.imports, p);
