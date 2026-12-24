@@ -32,6 +32,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A dependency rule takes a Zig import of a package its manifest pins in `.dev_dependencies` or `.tools` as declared. It was reported `undeclared`.
 - A backtick in Markdown opens a code span only when it is closed in the same block, as CommonMark has it. One stray backtick paired with one in a later paragraph, and the links between them, or to the end of the file, were not read.
 - An inline Markdown link whose destination never closes (`[a](x(y`, `[a](<b`) is no link, as CommonMark has it. It hid every link after it.
+- `[[1]](notes.md)` in Markdown, a link whose text is in brackets, is a link to `notes.md`. It was read as a wiki link to `1`.
 
 ## [0.5.3] - 2026-12-23
 

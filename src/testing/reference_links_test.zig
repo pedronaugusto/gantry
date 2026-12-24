@@ -94,6 +94,10 @@ test "an inline link whose destination does not close is no link, and hides none
     try expectLinks("[a](\n\n[b]( b.md \"title\") [c](", &.{"b.md"});
 }
 
+test "an inline link whose text is in brackets is no wiki link" {
+    try expectLinks("see [[1]](notes.md), [[page]] and [[a]] (b.md)\n", &.{ "notes.md", "page", "a" });
+}
+
 test "a fence inside a list item is code to its closing run, blank lines and all" {
     try expectLinks("1.  Run\n\n    ```sh\n    # [one](one.md)\n\n    [two](two.md)\n    ```\n\n    [three](three.md)\n", &.{"three.md"});
 }

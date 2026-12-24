@@ -34,8 +34,10 @@ pub fn links(arena: std.mem.Allocator, text: []const u8) room_module.Error![]con
     var definition: usize = 0;
     var i: usize = 0;
     var fence: references.Fence = .{};
-    // A wiki link stays on its line; before this offset, no `]]` closes one.
+    // A wiki link stays on its line. Before `wiki_unclosed` no `]]` closes
+    // one, and the last one found closes any that opens before it.
     var wiki_unclosed: usize = 0;
+    var wiki_close: usize = 0;
     while (i < text.len) {
         if (i == 0 or text[i - 1] == '\n') {
             const line_end = std.mem.findScalarPos(u8, text, i, '\n') orelse text.len;
@@ -75,12 +77,24 @@ pub fn links(arena: std.mem.Allocator, text: []const u8) room_module.Error![]con
             continue;
         }
         if (std.mem.startsWith(u8, text[i..], "[[")) {
-            const line = if (i < wiki_unclosed) wiki_unclosed else std.mem.findScalarPos(u8, text, i, '\n') orelse text.len;
-            const end = (if (i < wiki_unclosed) null else std.mem.findPos(u8, text[0..line], i + 2, "]]")) orelse {
-                wiki_unclosed = line;
+            if (i < wiki_unclosed) {
                 i += 2;
                 continue;
-            };
+            }
+            if (i + 2 > wiki_close) {
+                const line = std.mem.findScalarPos(u8, text, i, '\n') orelse text.len;
+                wiki_close = std.mem.findPos(u8, text[0..line], i + 2, "]]") orelse {
+                    wiki_unclosed = line;
+                    i += 2;
+                    continue;
+                };
+            }
+            const end = wiki_close;
+            // `[[1]](notes.md)` is an inline link whose text is `[1]`.
+            if (std.mem.startsWith(u8, text[end + 2 ..], "(")) {
+                i += 1;
+                continue;
+            }
             const raw = text[i + 2 .. end];
             const name = std.mem.trim(u8, raw[0 .. std.mem.findAny(u8, raw, "|#") orelse raw.len], " \t");
             if (name.len > 0) try out.append(arena, .{ .name = name, .offset = i, .member = "wiki" });

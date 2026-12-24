@@ -12,6 +12,7 @@ const cases = [_]Case{
     .{ .path = "a.md", .unit = "[[" },
     .{ .path = "a.md", .unit = "](<" },
     .{ .path = "a.md", .unit = "](x" },
+    .{ .path = "a.md", .unit = "[[", .tail = "]](" },
     .{ .path = "a.md", .unit = "`x" },
     .{ .path = "a.md", .unit = "``x`" },
     .{ .path = "pom.xml", .head = "<project><dependencies><dependency><groupId>", .unit = "&", .tail = "</groupId></dependency></dependencies></project>" },
