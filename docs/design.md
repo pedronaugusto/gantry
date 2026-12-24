@@ -18,7 +18,9 @@
   dependency unsupported; a table's name is stored once for its declarations.
 - No reader's call stack grows with a file's nesting. Lexers and recovery keep
   explicit stacks; `build.zig.zon` goes to std's recursive parser only after a
-  token pass holds its braces to 128 deep.
+  token pass holds its nesting to 128 deep. It is read from the syntax tree, as
+  Zig reads it: no number is lowered, and a field gantry does not read is parsed
+  and no more.
 - A scan's recovery slots correspond one to one with graph paths. Cached data
   belongs to graph storage; temporary read and resolution buffers do not escape.
 - Progress changes clear the previous byte offset. Diagnostic failure data is

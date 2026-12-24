@@ -122,6 +122,7 @@ pub const required = [_][]const u8{
     "src/manifests/maven.zig",
     "src/lang/nim/config.zig",
     "src/manifests/nimble.zig",
+    "src/manifests/zon.zig",
     "src/tokens.zig",
     "src/tsconfig.zig",
     "src/code_kind.zig",

@@ -215,7 +215,8 @@ lists bay reads, `.dev_dependencies`, `.tools` and `.overrides` (`manifests.zon_
 declaration's `group` is its list. Those of the second and third are development; an
 override is no dependency but the root's word on which copy of a package is built, its
 scope `override`, and no dependency rule counts it. Zig passes over bay's lists, so one of
-another shape is unsupported and the rest of the manifest is read. A
+another shape is unsupported and the rest of the manifest is read; a field gantry does
+not read is held to its syntax alone, as Zig holds it. A
 declaration's `origin` is registry, local, remote or workspace, taken from
 the key or form that named its `source` (a ZON `.path` is local however it is written),
 and `revision()` is a pin the remote source spells in its own text. The TOML and Go

@@ -281,22 +281,58 @@ test "a ZON list Zig passes over, of another shape, is unsupported and hides not
     }
 }
 
-test "ZON validates the whole document before extracting declarations" {
+test "ZON parses the whole document before it reads a declaration" {
     var arena: std.heap.ArenaAllocator = .init(a);
     defer arena.deinit();
     for ([_][]const u8{
         ".{ .dependencies = .{ .ghost = .{ .path = \"../ghost\" } }, .other = }",
         ".{ .dependencies = .{} } trailing",
         ".{ .dependencies = .{} } .{}",
-        ".{ .note = @import(\"x\"), .dependencies = .{} }",
-        ".{ .note = \"\\q\", .dependencies = .{} }",
-        ".{ .note = 1 + 2, .dependencies = .{} }",
-        ".{ .note = 1, .note = 2, .dependencies = .{} }",
         ".{ .dependencies = .{} }\x00",
         "",
         "42",
         ".{ 1, 2 }",
     }) |text| try std.testing.expectError(error.InvalidManifest, g.manifests.parse(arena.allocator(), "build.zig.zon", text));
+}
+
+/// The manifest `head` with a field `.x` of `times` of `open`, each closed by `close`.
+fn nestedZon(arena: std.mem.Allocator, head: []const u8, open: []const u8, times: usize, close: []const u8) ![]const u8 {
+    var text: std.ArrayList(u8) = .empty;
+    try text.print(arena, "{s}.x = ", .{head});
+    for (0..times) |_| try text.appendSlice(arena, open);
+    if (close.len == 0) try text.append(arena, '1');
+    for (0..times) |_| try text.appendSlice(arena, close);
+    try text.appendSlice(arena, " }");
+    return text.items;
+}
+
+test "a ZON manifest is read as Zig reads it: a field gantry does not read is parsed and no more" {
+    var arena: std.heap.ArenaAllocator = .init(a);
+    defer arena.deinit();
+    const aa = arena.allocator();
+    const head = ".{ .name = .p, .dependencies = .{ .@\"b-c\" = .{ .path = \"src\" } }, ";
+    for ([_]struct { []const u8, bool }{
+        // A number is not read where its field is not: std's float reader takes neither of these.
+        .{ head ++ ".x = 0x.P0 }", true },
+        .{ head ++ ".x = 0.0_05e94 }", true },
+        .{ head ++ ".x = '\xc3' }", false },
+        .{ try nestedZon(aa, head, ".{", 127, "}"), true },
+        .{ try nestedZon(aa, head, ".{", 128, "}"), false },
+        .{ try nestedZon(aa, head, "~", 128, ""), false },
+        .{ head ++ ".dependencies = .{} }", false },
+        .{ head ++ ".x = 1, .x = 2 }", true },
+        .{ head ++ ".x = @import(\"x\"), .y = 1 + 2, .z = \"\\q\" }", true },
+        .{ ".{ .@\"n\\x61me\" = .p, .dependencies = .{ .@\"b\\x2dc\" = .{ .path = \"s\\x72c\" } } }", true },
+        .{ ".{ .@\"n\\q\" = .p, .dependencies = .{} }", false },
+    }) |case| {
+        errdefer std.debug.print("{s}\n", .{case[0]});
+        if (case[1]) {
+            const declared = try g.manifests.read(aa, "build.zig.zon", case[0]);
+            try std.testing.expectEqualStrings("p", declared.name.?);
+            try eq(1, declared.dependencies.len);
+            try dep(declared.dependencies, "b-c", "src");
+        } else try std.testing.expectError(error.InvalidManifest, g.manifests.read(aa, "build.zig.zon", case[0]));
+    }
 }
 
 test "ZON nested past its bound is an invalid manifest, whatever nests it" {

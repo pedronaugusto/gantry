@@ -319,8 +319,10 @@ test "fuzz: build.zig.zon" {
     try Manifest(&.{"build.zig.zon"}, null).examples(&.{
         ".{ .name = .x, .version = \"0.1.0\", .dependencies = .{ .a = .{ .url = \"git+https://h/a#v1\", .hash = \"a-1\" }, .@\"b-c\" = .{ .path = \"../b\", .lazy = true } }, .paths = .{\"\"} }",
         ".{ .dev_dependencies = .{ .a = .{ .url = \"https://h/a\", .hash = \"a-1\" } }, .tools = .{ .b = 1 }, .overrides = .{ .c = .{ .path = \"c\" } }, .dependencies = .{} }",
+        ".{ .name = .floats, .x = 0x.P0, .y = 0.0_05e94, .dependencies = .{} }",
     });
-    try shakedown.check(testing.allocator, {}, Manifest(&.{"build.zig.zon"}, null).body, .{});
+    // The nightly's `0x.P0`: std's parser takes it as a number and its float reader does not.
+    try shakedown.check(testing.allocator, {}, Manifest(&.{"build.zig.zon"}, null).body, .{ .regressions = &.{"79f79:30:2aca6:78:124c2:2e:21ff3:50:b80c9:30:218"} });
 }
 test "fuzz: package.json" {
     try Manifest(&.{ "package.json", "a.ts" }, null).examples(&.{
