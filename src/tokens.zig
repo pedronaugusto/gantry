@@ -282,8 +282,10 @@ fn raw(language: t.Language, source: []const u8, tokens: []const l.Token, i: usi
 }
 
 /// A string literal's value: the escapes its language defines, with an
-/// unknown escape kept as written. Code points are UTF-8; `\x` is a byte
-/// in Zig, C, Go, Rust and Nim and a code point in Python and JavaScript.
+/// unknown escape kept as written, but in JavaScript, where it is the
+/// character after the `\`. Code points are UTF-8; `\x` is a byte in Zig, C,
+/// Go, Rust and Nim and a code point in Python and JavaScript. A line a `\`
+/// continues joins the next where the language has it.
 pub fn value(arena: std.mem.Allocator, language: t.Language, text: []const u8, keep: bool) std.mem.Allocator.Error![]const u8 {
     if (keep or std.mem.findScalar(u8, text, '\\') == null) return text;
     var out: std.ArrayList(u8) = try .initCapacity(arena, text.len);
@@ -295,12 +297,24 @@ pub fn value(arena: std.mem.Allocator, language: t.Language, text: []const u8, k
             continue;
         }
         const c = text[i + 1];
+        switch (language) {
+            .c, .python, .javascript, .rust => if (l.continued(text, i)) |next| {
+                i = next;
+                // Rust drops the next line's indentation too.
+                if (language == .rust) i = std.mem.findNonePos(u8, text, i, " \t\r\n") orelse text.len;
+                continue;
+            },
+            .zig, .go, .nim, .java => {},
+        }
         const simple: ?u8 = switch (c) {
             '\\', '\'', '"' => c,
             'n' => '\n',
             'r' => '\r',
             't' => '\t',
-            'a' => if (language == .zig or language == .rust) null else 7,
+            's' => if (language == .java) ' ' else null,
+            'c' => if (language == .nim) '\r' else null,
+            'l' => if (language == .nim) '\n' else null,
+            'a' => if (language == .zig or language == .rust or language == .java or language == .javascript) null else 7,
             'b' => if (language == .zig or language == .rust) null else 8,
             'f' => if (language == .zig or language == .rust) null else 12,
             'v' => if (language == .zig or language == .rust or language == .java) null else 11,
@@ -330,7 +344,9 @@ pub fn value(arena: std.mem.Allocator, language: t.Language, text: []const u8, k
             i = decoded.end;
             continue;
         }
-        try out.appendSlice(arena, text[i .. i + 2]);
+        // A bad `\x` or `\u` is no escape of JavaScript's either.
+        const start = if (language == .javascript and c != 'x' and c != 'u') i + 1 else i;
+        try out.appendSlice(arena, text[start .. i + 2]);
         i += 2;
     }
     return out.items;
@@ -362,7 +378,12 @@ fn escape(language: t.Language, text: []const u8, i: usize) ?Escape {
             const width: usize = if (c == 'u') 4 else 8;
             if (i + 2 + width > text.len or hexRun(text, i + 2, i + 2 + width) != i + 2 + width) return null;
             const code = std.fmt.parseInt(u21, text[i + 2 .. i + 2 + width], 16) catch return null;
-            return .{ .code = code, .end = i + 2 + width, .byte = false };
+            const end = i + 2 + width;
+            // These two spell UTF-16: a pair is one code point.
+            if (language == .javascript or language == .java) if (lowSurrogate(text, end)) |low| {
+                if (code >= 0xd800 and code <= 0xdbff) return .{ .code = 0x10000 + (code - 0xd800) * 0x400 + low, .end = end + 6, .byte = false };
+            };
+            return .{ .code = code, .end = end, .byte = false };
         },
         '0'...'9' => {
             if (language == .nim) {
@@ -383,6 +404,12 @@ fn escape(language: t.Language, text: []const u8, i: usize) ?Escape {
         },
         else => return null,
     }
+}
+/// The low half of a surrogate pair escaped at `i`, less its base.
+fn lowSurrogate(text: []const u8, i: usize) ?u21 {
+    if (!std.mem.startsWith(u8, text[i..], "\\u") or hexRun(text, i + 2, i + 6) != i + 6) return null;
+    const code = std.fmt.parseInt(u21, text[i + 2 .. i + 6], 16) catch return null;
+    return if (code >= 0xdc00 and code <= 0xdfff) code - 0xdc00 else null;
 }
 fn hexRun(text: []const u8, from: usize, max: usize) usize {
     var end = from;

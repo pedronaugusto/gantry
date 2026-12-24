@@ -2,6 +2,7 @@ const std = @import("std");
 const shakedown = @import("shakedown");
 const g = @import("gantry.zig");
 const f = @import("testing/support.zig");
+const tokens_module = @import("tokens.zig");
 const a = std.testing.allocator;
 const eq = std.testing.expectEqual;
 const eqs = std.testing.expectEqualStrings;
@@ -108,6 +109,23 @@ test "string values are compared after each language's escapes" {
     // Java has no `\x`; a Zig `@"…"` is a name; raw strings keep backslashes;
     // a Go rune is not a string.
     try eq([8]usize{ 2, 4, 3, 3, 3, 2, 3, 2 }, per_file);
+}
+
+test "a string's value is what its language reads: identity escapes, surrogate pairs and continued lines" {
+    var arena: std.heap.ArenaAllocator = .init(a);
+    defer arena.deinit();
+    for ([_]struct { g.Language, []const u8, []const u8 }{
+        .{ .javascript, "<\\/script>\\a\\-\\8\\\u{e9}", "</script>a-8\u{e9}" },
+        .{ .javascript, "\\ud83d\\ude00 \\ud83d \\u{1f600}", "\u{1f600} \\ud83d \u{1f600}" },
+        .{ .javascript, "\\x1 \\u12", "\\x1 \\u12" },
+        .{ .javascript, "a\\\nb\\\r\nc", "abc" },
+        .{ .java, "\\ud83d\\ude00\\s\\a", "\u{1f600} \\a" },
+        .{ .python, "a\\\r\nb\\/\\ud83d\\ude00", "ab\\/\\ud83d\\ude00" },
+        .{ .c, "a\\\nb", "ab" },
+        .{ .rust, "a\\\n   b", "ab" },
+        .{ .nim, "\\c\\l", "\r\n" },
+        .{ .go, "a\\\nb", "a\\\nb" },
+    }) |case| try eqs(case[2], try tokens_module.value(arena.allocator(), case[0], case[1], false));
 }
 
 test "numbers are not names and Zig quoted names are" {

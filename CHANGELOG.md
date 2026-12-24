@@ -50,6 +50,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A `package.json` or a JS/TS config that gives a key twice is read by the last one, as npm and `tsc` read it. It was invalid as a whole, wherever the key stood.
 - A literal Gradle declaration, or a Nimble `requires(` or `taskRequires(`, wrapped over lines, with or without a comma after its last argument, declares its dependencies. It was unsupported.
 - A token rule's sequence that a scan matched on a quoted Zig name with a space in it (`@"my file".sync(`) is reported. The check split the recorded text at spaces again and passed it.
+- A string token rule compares a JavaScript string by the value JavaScript gives it: `'<\/script>'` is `</script>`, a surrogate pair is one character, and a line continued with a backslash is joined, as it is in Python, C and Rust. Java's surrogate pairs and `\s`, and Nim's `\c` and `\l`, are read too.
 
 ## [0.5.3] - 2026-12-23
 
