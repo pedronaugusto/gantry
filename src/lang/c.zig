@@ -13,10 +13,15 @@ pub fn recoverTokens(arena: std.mem.Allocator, source: []const u8, ts: []const l
     var out: std.ArrayList(Spec) = .empty;
     var unsupported: std.ArrayList(types.UnsupportedReference) = .empty;
     for (ts, 0..) |token, i| {
-        if (!token.is("#") or (i != 0 and ts[i - 1].kind != .newline) or i + 1 >= ts.len or !ts[i + 1].is("include")) continue;
+        if (!token.is("#") or (i != 0 and ts[i - 1].kind != .newline) or i + 1 >= ts.len) continue;
+        // `#include_next` goes on from the include path that found this file,
+        // which no file's bytes say.
+        const next = ts[i + 1].is("include_next");
+        // Objective-C's `#import` is an include read once.
+        if (!next and !ts[i + 1].is("include") and !ts[i + 1].is("import")) continue;
         var name: ?[]const u8 = null;
         var end = i + 2;
-        if (end < ts.len and ts[end].kind == .string) {
+        if (next) {} else if (end < ts.len and ts[end].kind == .string) {
             name = ts[end].text;
             end += 1;
         } else if (end < ts.len and ts[end].is("<")) {

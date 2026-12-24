@@ -148,6 +148,10 @@ Go workspace routing keeps local module edges, and recorded build constraints le
 
 Python literal `__all__` reexports retain selected implementation edges; owned recovered operands let export indexing and imports share a source read and token stream.
 
+C includes and Objective-C's `#import` resolve beside the importing file, then on the
+caller's include roots in order. A macro operand and `#include_next`, which depends on the
+root that found the importing file, are unsupported.
+
 Nim `import`, `include` and `from` modules resolve as the compiler finds them: beside the
 importing file, then on the literal `--path` entries of selected `nim.cfg`, `config.nims`
 and project configs above it, nearest and latest first. `std/` names stay with the standard

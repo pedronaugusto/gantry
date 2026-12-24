@@ -17,7 +17,7 @@ fn lexical(language: g.Language, source: []const u8, count: usize) !void {
         const rest = source[record.offset..];
         const spelling: []const u8 = switch (record.expression) {
             .zig_import => "@import",
-            .c_include => "#include",
+            .c_include => if (std.mem.startsWith(u8, rest, "#import")) "#import" else "#include",
             .javascript_import => "import",
             .javascript_require => "require",
             .python_importlib => "importlib.import_module",
@@ -105,7 +105,10 @@ test "unsupported C includes expose macro operands and ignore directive text" {
         \\#include <system.h>
         \\// #include HEADER
         \\const char *text = "#include HEADER";
-    , 3);
+        \\#import HEADER
+        \\#include_next "literal.h"
+        \\#import "literal.h"
+    , 5);
 }
 
 test "unsupported Rust imports expose include macros and path attributes" {

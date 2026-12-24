@@ -59,9 +59,12 @@ test "C include directives angle headers comments strings raw strings" {
         \\// #include "bad.h"
         \\ # include "local.h"
         \\#include <lib/other.h>
+        \\#import "Model.h"
+        \\#import <Foundation/Foundation.h>
+        \\#important "bad.h"
         \\#include MACRO
         \\a #include "bad.h"
-    , &.{ "local.h", "lib/other.h" });
+    , &.{ "local.h", "lib/other.h", "Model.h", "Foundation/Foundation.h" });
 }
 test "JS and TS imports reexports require dynamic import and comments" {
     try check(.javascript,
