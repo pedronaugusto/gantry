@@ -40,6 +40,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A Rust `use crate::Item` or `use super::Item` whose item stands in the crate's root or the parent module's file gives an edge to that file, `use super::*` too. It was unresolved, so a cycle or a layer rule across it passed.
 - A Go import of a replaced module whose path lies inside the importing module's (`example.org/otel/trace` in `example.org/otel`, the layout of many repositories with several modules) resolves to the folder that replaces it. It was unresolved.
 - A Python or C line continued with a backslash is read in a file with CR LF line endings as in one with LF: `from pkg import a, \` lost the names on the next line there, and `from pkg \` gave an import of whatever followed. A string continued so is whole too.
+- A Python line that repeats `from` with no `import` takes time and memory in proportion to its length. Both grew with its square.
 
 ## [0.5.3] - 2026-12-23
 

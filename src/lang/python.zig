@@ -1,10 +1,12 @@
 const std = @import("std");
 const aegis = @import("aegis");
 const l = @import("../lexer.zig");
+/// The module path at `pos`, up to the keyword after it. Another statement's
+/// `from` ends it too, so no two read the same words.
 fn module(arena: std.mem.Allocator, ts: []const l.Token, pos: *usize) ![]const u8 {
     var name: std.ArrayList(u8) = .empty;
     while (pos.* < ts.len and (ts[pos.*].kind == .word or ts[pos.*].is("."))) : (pos.* += 1) {
-        if (ts[pos.*].is("import") or ts[pos.*].is("as")) break;
+        if (ts[pos.*].is("import") or ts[pos.*].is("as") or ts[pos.*].is("from")) break;
         try name.appendSlice(arena, ts[pos.*].text);
     }
     return name.toOwnedSlice(arena);

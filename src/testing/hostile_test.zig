@@ -25,6 +25,7 @@ const cases = [_]Case{
     .{ .path = "a.ts", .unit = "import {" },
     .{ .path = "a.ts", .unit = "`${" },
     .{ .path = "a.py", .unit = "from (" },
+    .{ .path = "a.py", .unit = "from " },
     .{ .path = "a.py", .unit = "import (" },
     .{ .path = "a.py", .unit = "importlib.import_module(" },
     .{ .path = "a.go", .unit = "import (" },
