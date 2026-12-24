@@ -131,7 +131,8 @@ contexts and liveness; resolution stays in the core and within selected files. Z
 caller inputs; JS/TS aliases come from selected local configs; Python initializer and
 literal star-reexport handling are selectable; Go uses selected module/workspace routing
 and optional target constraints. Rust resolves file modules and crate-relative use paths
-without macro expansion. A package's `build.rs` and the files of its `tests`, `benches`,
+without macro expansion; a `crate::` or `super::` path to an item leads to the file of the
+module that holds it, the crate's `lib.rs` or `main.rs` or the parent's. A package's `build.rs` and the files of its `tests`, `benches`,
 `examples` and `src/bin` are crates of their own, as Cargo finds them, whose modules lie
 beside the file. A `use` path rooted at a file module the current module
 declares (`mod util; use util::Thing;`) resolves to it, as rustc's 2018 paths do; beside an

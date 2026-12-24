@@ -356,12 +356,16 @@ pub fn resolve(c: anytype, from: []const u8, spec: Spec) types.ResolveError![]co
     } else {
         var s = name;
         var base_dir = module_dir;
+        // Whether the path starts in a module other than the one it stands in.
+        var elsewhere = true;
         if (std.mem.startsWith(u8, s, "crate::")) {
             base_dir = try crateFolder(c, from);
             s = s[7..];
-        } else if (std.mem.startsWith(u8, s, "self::")) s = s[6..] else while (std.mem.startsWith(u8, s, "super::")) {
-            base_dir = p.dir(base_dir);
-            s = s[7..];
+        } else if (std.mem.startsWith(u8, s, "super::")) {
+            while (std.mem.startsWith(u8, s, "super::")) : (s = s[7..]) base_dir = p.dir(base_dir);
+        } else {
+            elsewhere = false;
+            if (std.mem.startsWith(u8, s, "self::")) s = s[6..];
         }
         var rel: []const u8 = try std.mem.replaceOwned(u8, a, s, "::", "/");
         while (rel.len > 0) : (rel = p.dir(rel)) {
@@ -370,9 +374,23 @@ pub fn resolve(c: anytype, from: []const u8, spec: Spec) types.ResolveError![]co
                 try out.append(a, v);
                 break;
             }
-        }
+        } else if (elsewhere) if (try moduleFile(c, from, base_dir)) |v| try out.append(a, v);
     }
     return out.toOwnedSlice(a);
+}
+/// The file of the module whose submodules lie in `dir`, which holds an item
+/// no file below is named for (`use super::Thing`): `lib.rs` or else `main.rs`
+/// for the crate's own folder. Null where that is `from` itself, as for an
+/// inline module's `super`.
+fn moduleFile(c: anytype, from: []const u8, dir: []const u8) std.mem.Allocator.Error!?[]const u8 {
+    if (std.mem.eql(u8, dir, p.dir(from)) and try crateFile(c, from)) return null;
+    const file = if (std.mem.eql(u8, dir, try crateFolder(c, from)))
+        try c.candidate(dir, "lib.rs", &.{""}) orelse try c.candidate(dir, "main.rs", &.{""})
+    else if (dir.len > 0)
+        try c.candidate(p.dir(dir), p.base(dir), &.{ ".rs", "/mod.rs" })
+    else
+        null;
+    return if (file != null and std.mem.eql(u8, file.?, from)) null else file;
 }
 pub const extensions = &[_][]const u8{".rs"};
 

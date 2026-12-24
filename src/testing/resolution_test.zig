@@ -158,6 +158,28 @@ test "Rust file modules directories super and use symbol suffixes" {
     try f.edge(&graph, "src/a.rs", "src/util/mod.rs", .import, 1);
     try f.edge(&graph, "src/a/child.rs", "src/a/sibling.rs", .import, 1);
 }
+test "a Rust path to an item leads to the file of the module that holds it, the crate's root or a parent" {
+    var graph = try (f.Fixture{ .items = &.{
+        .{ .path = "src/lib.rs", .text = "mod a; mod inline { use super::Config; } pub struct Config;" },
+        .{ .path = "src/a.rs", .text = "mod child; pub struct Thing; use crate::Config; mod tests { use super::*; }" },
+        .{ .path = "src/a/child.rs", .text = "use super::Thing; use super::super::Config; use self::Own;" },
+        .{ .path = "src/b/mod.rs", .text = "use crate::a::Thing;" },
+        .{ .path = "src/b/c.rs", .text = "use super::*;" },
+        .{ .path = "tool/src/main.rs", .text = "mod x; use crate::Args;" },
+        .{ .path = "tool/src/x.rs", .text = "use crate::Args;" },
+    } }).scan(a, .{ .manifests = false });
+    defer graph.deinit();
+    try f.edge(&graph, "src/lib.rs", "src/a.rs", .import, 1);
+    try f.edge(&graph, "src/a.rs", "src/a/child.rs", .import, 1);
+    try f.edge(&graph, "src/a.rs", "src/lib.rs", .import, 1);
+    try f.edge(&graph, "src/a/child.rs", "src/a.rs", .import, 1);
+    try f.edge(&graph, "src/a/child.rs", "src/lib.rs", .import, 1);
+    try f.edge(&graph, "src/b/mod.rs", "src/a.rs", .import, 1);
+    try f.edge(&graph, "src/b/c.rs", "src/b/mod.rs", .import, 1);
+    try f.edge(&graph, "tool/src/main.rs", "tool/src/x.rs", .import, 1);
+    try f.edge(&graph, "tool/src/x.rs", "tool/src/main.rs", .import, 1);
+    try eq(9, graph.edges().len);
+}
 test "Rust modules of a package's tests, benches, examples, binaries and build script lie beside their file" {
     var graph = try (f.Fixture{
         .items = &.{

@@ -37,6 +37,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A dependency rule reports nothing against a manifest that does not parse, which `graph.invalid()` names: every import it governs was `undeclared`. Neither it nor one the reader gave no bytes for (`graph.unread()`) hands its files to a manifest in a folder above, which declares nothing for them.
 - A dependency rule takes no Rust `mod name;`, nor a `use` rooted at a module of its file, for the package `name`: one with no selected file was `undeclared`, and one named as a declared crate hid that the crate is unused.
 - A Rust path from a primitive type (`u32::MAX`, `str::from_utf8`) names no crate. A dependency rule reported `u32` as `undeclared`.
+- A Rust `use crate::Item` or `use super::Item` whose item stands in the crate's root or the parent module's file gives an edge to that file, `use super::*` too. It was unresolved, so a cycle or a layer rule across it passed.
 
 ## [0.5.3] - 2026-12-23
 
