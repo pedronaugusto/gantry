@@ -77,22 +77,7 @@ fn tokenize(comptime lang: Syntax, comptime newlines: bool, gpa: std.mem.Allocat
         }
         if (lang == .javascript and c == '/' and regex_allowed and !tagEnd(text, start, out.list.items)) {
             if (seen) |observer| if (observer.boundary) |boundary| boundary(observer);
-            i += 1;
-            var bracket = false;
-            while (i < text.len and text[i] != '\n') {
-                if (text[i] == '\\') {
-                    i = @min(i + 2, text.len);
-                    continue;
-                }
-                if (text[i] == '[') bracket = true;
-                if (text[i] == ']') bracket = false;
-                if (text[i] == '/' and !bracket) {
-                    i += 1;
-                    break;
-                }
-                i += 1;
-            }
-            while (i < text.len and std.ascii.isAlphabetic(text[i])) : (i += 1) {}
+            i = regexEnd(text, start);
             regex_allowed = false;
             continue;
         }
@@ -142,6 +127,24 @@ fn tokenize(comptime lang: Syntax, comptime newlines: bool, gpa: std.mem.Allocat
         }
     }
     return out.list.toOwnedSlice(gpa);
+}
+/// Where the regular expression that opens at `start` ends, its flags with it:
+/// at its closing `/`, or at the end of the line it is not closed on.
+fn regexEnd(text: []const u8, start: usize) usize {
+    var i = start + 1;
+    var bracket = false;
+    while (i < text.len and text[i] != '\n') {
+        if (text[i] == '\\') {
+            i = @min(i + 2, text.len);
+            continue;
+        }
+        if (text[i] == '[') bracket = true;
+        if (text[i] == ']') bracket = false;
+        i += 1;
+        if (text[i - 1] == '/' and !bracket) break;
+    }
+    while (i < text.len and std.ascii.isAlphabetic(text[i])) : (i += 1) {}
+    return i;
 }
 /// A token stream as it is lexed. It grows by the density of the text read
 /// so far, so a long stream moves a few times rather than at every half
