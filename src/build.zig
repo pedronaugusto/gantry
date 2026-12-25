@@ -14,6 +14,9 @@ const Io = std.Io;
 pub const configuration = @import("build/configuration.zig");
 pub const load = configuration.load;
 pub const LoadError = configuration.LoadError;
+pub const LoadOptions = configuration.LoadOptions;
+pub const Limits = configuration.Limits;
+pub const LoadDiagnostics = configuration.LoadDiagnostics;
 
 /// What `notification` fails with: a build that did not configure, output that is not this Zig's
 /// build protocol, the reader's own failure, or memory.

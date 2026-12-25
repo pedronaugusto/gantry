@@ -34,7 +34,7 @@ fn allocate(gpa: std.mem.Allocator) !void {
     defer arena.deinit();
     const a = arena.allocator();
     const bytes = try seed(a);
-    const c = try build.load(a, bytes);
+    const c = try build.load(a, bytes, .{});
     try std.testing.expectEqualStrings("test", c.steps[0].name.slice(&c));
 }
 
@@ -44,17 +44,17 @@ test "build configuration bounds reserved bits and every allocation failure" {
     defer arena.deinit();
     const a = arena.allocator();
     const bytes = try seed(a);
-    for (0..bytes.len) |length| try std.testing.expectError(error.MalformedConfiguration, build.load(a, bytes[0..length]));
+    for (0..bytes.len) |length| try std.testing.expectError(error.MalformedConfiguration, build.load(a, bytes[0..length], .{}));
     var bad = try a.dupe(u8, bytes);
     const string_bytes_len = std.mem.bytesToValue(C.Header, bytes[0..@sizeOf(C.Header)]).string_bytes_len;
     const step = @sizeOf(C.Header) + string_bytes_len;
     // A compiler-produced string index cannot point outside the string table.
     @memset(bad[step..][0..4], 0xff);
-    try std.testing.expectError(error.MalformedConfiguration, build.load(a, bad));
+    try std.testing.expectError(error.MalformedConfiguration, build.load(a, bad, .{}));
     @memcpy(bad, bytes);
     // TopLevel reserved flag bits must remain zero.
     bad[bad.len - 5] |= 0x80;
-    try std.testing.expectError(error.MalformedConfiguration, build.load(a, bad));
+    try std.testing.expectError(error.MalformedConfiguration, build.load(a, bad, .{}));
 }
 
 /// A build of one config header step whose one value is at `index`, or is the string at `value`.
@@ -84,12 +84,12 @@ test "a config header's value is one the configuration holds" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    for ([_]C.Step.ConfigHeader.Value.Index{ .int_0, .int_1, .bool_false, .bool_true, .undef, .defined }) |named| _ = try build.load(a, try configHeader(a, named, null));
-    const c = try build.load(a, try configHeader(a, .undef, @fromBackingInt(0)));
+    for ([_]C.Step.ConfigHeader.Value.Index{ .int_0, .int_1, .bool_false, .bool_true, .undef, .defined }) |named| _ = try build.load(a, try configHeader(a, named, null), .{});
+    const c = try build.load(a, try configHeader(a, .undef, @fromBackingInt(0)), .{});
     const pair = c.steps[0].extended.cast(&c, C.Step.ConfigHeader).?.values.slice[0];
     try std.testing.expectEqualStrings("NAME", pair.index.unpack(&c).string);
-    try std.testing.expectError(error.MalformedConfiguration, build.load(a, try configHeader(a, @fromBackingInt(1 << 20), null)));
-    try std.testing.expectError(error.MalformedConfiguration, build.load(a, try configHeader(a, .undef, @fromBackingInt(1 << 20))));
+    try std.testing.expectError(error.MalformedConfiguration, build.load(a, try configHeader(a, @fromBackingInt(1 << 20), null), .{}));
+    try std.testing.expectError(error.MalformedConfiguration, build.load(a, try configHeader(a, .undef, @fromBackingInt(1 << 20)), .{}));
 }
 
 /// A build of one step that installs a directory into `dest`, or into the path `sub_path`.
@@ -113,10 +113,134 @@ test "a directory to install into is a named one or a path the configuration hol
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    for ([_]C.InstallDestDir{ .none, .prefix, .lib, .bin, .header }) |named| _ = try build.load(a, try installDir(a, named, null));
-    const c = try build.load(a, try installDir(a, .none, "share/doc"));
+    for ([_]C.InstallDestDir{ .none, .prefix, .lib, .bin, .header }) |named| _ = try build.load(a, try installDir(a, named, null), .{});
+    const c = try build.load(a, try installDir(a, .none, "share/doc"), .{});
     try std.testing.expectEqualStrings("share/doc", c.steps[0].extended.cast(&c, C.Step.InstallDir).?.dest_dir.unpack().?.sub_path.slice(&c));
-    try std.testing.expectError(error.MalformedConfiguration, build.load(a, try installDir(a, @fromBackingInt(1 << 20), null)));
+    try std.testing.expectError(error.MalformedConfiguration, build.load(a, try installDir(a, @fromBackingInt(1 << 20), null), .{}));
+}
+
+/// A build of `count` top-level steps, each depending on the `depth` steps from its own on.
+fn wide(a: std.mem.Allocator, count: u32, depth: u32) ![]const u8 {
+    var wip: C.Wip = .init(a);
+    const name = try wip.addString("step");
+    const dependencies = try a.alloc(C.Step.Index, depth);
+    for (0..count) |at| {
+        for (dependencies, at..) |*each, step| each.* = @fromBackingInt(@intCast(step % count));
+        const deps = try wip.addDeduped(C.Deps, .{ .steps = .{ .slice = dependencies } });
+        const extended = try wip.addExtraErased(C.Step.TopLevel, .{ .description = name });
+        try wip.steps.append(a, .{ .name = name, .owner = .root, .deps = deps, .max_rss = .none, .extended = @fromBackingInt(extended) });
+    }
+    var writer: std.Io.Writer.Allocating = .init(a);
+    try wip.write(&writer.writer, .{ .default_step = @fromBackingInt(0), .generated_files_len = 0, .poisoned = false });
+    return writer.written();
+}
+
+/// A build of `count` steps whose dependencies are lists laid over each other: the list of each
+/// step begins one word after the one before it and ends where that one does, so what is read
+/// grows with the square of what is held.
+fn overlaid(a: std.mem.Allocator, count: u32) ![]const u8 {
+    var wip: C.Wip = .init(a);
+    const name = try wip.addString("step");
+    const extended = try wip.addExtraErased(C.Step.TopLevel, .{ .description = name });
+    const lists: u32 = @intCast(wip.extra.items.len);
+    for (0..count) |at| {
+        // The length of its own list, and a dependency on the step of that number in those before.
+        try wip.extra.append(a, @intCast(count - 1 - at));
+        try wip.steps.append(a, .{ .name = name, .owner = .root, .deps = @fromBackingInt(@intCast(lists + at)), .max_rss = .none, .extended = @fromBackingInt(extended) });
+    }
+    var writer: std.Io.Writer.Allocating = .init(a);
+    try wip.write(&writer.writer, .{ .default_step = @fromBackingInt(0), .generated_files_len = 0, .poisoned = false });
+    return writer.written();
+}
+
+test "a build of more than a million words loads, each of them read once" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const bytes = try wide(a, 2000, 600);
+    const c = try build.load(a, bytes, .{});
+    try std.testing.expect(c.extra.len > 1_000_000);
+    try std.testing.expectEqual(1999, @backingInt(c.steps[1999].deps.slice(&c)[0]));
+    // One word fewer than it holds is refused, so none was read twice.
+    _ = try build.load(a, bytes, .{ .limits = .{ .words = c.extra.len } });
+    try std.testing.expectError(error.ConfigurationBudget, build.load(a, bytes, .{ .limits = .{ .words = c.extra.len - 1 } }));
+}
+
+test "lists laid over each other are refused once they cost 8 times what the configuration holds" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    for ([_]u32{ 100, 1000, 10_000 }) |count| {
+        const bytes = try overlaid(a, count);
+        var said: build.LoadDiagnostics = .{};
+        try std.testing.expectError(error.ConfigurationBudget, build.load(a, bytes, .{ .diagnostics = &said }));
+        try std.testing.expectEqual(count + 2, said.words);
+        try std.testing.expectEqual(count, said.steps);
+        try std.testing.expectEqual(8 * said.words, said.limit);
+        try std.testing.expect(said.read <= said.limit);
+        const most = said.largest[0].?;
+        try std.testing.expectEqual(.top_level, most.tag);
+        try std.testing.expectEqual(said.read, most.words);
+        try std.testing.expectEqual(null, said.largest[1]);
+    }
+    // They are lists of steps the build has: a caller who allows what they cost has them.
+    _ = try build.load(a, try overlaid(a, 100), .{ .limits = .{ .words = 100 * 100 } });
+}
+
+test "a refusal names the kinds of step that took the most words, the most first" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var wip: C.Wip = .init(a);
+    const name = try wip.addString("step");
+    const fail = try wip.addExtraErased(C.Step.Fail, .{ .msg = name });
+    const top = try wip.addExtraErased(C.Step.TopLevel, .{ .description = name });
+    const bytes = try written(a, &wip, &.{ top, fail, fail, top, top });
+    var said: build.LoadDiagnostics = .{};
+    // The step dependencies' one word and four steps of two words.
+    try std.testing.expectError(error.ConfigurationBudget, build.load(a, bytes, .{ .limits = .{ .words = 9 }, .diagnostics = &said }));
+    try std.testing.expectEqualDeep(build.LoadDiagnostics{ .limit = 9, .read = 9, .words = 5, .steps = 5, .largest = .{
+        .{ .tag = .top_level, .steps = 3, .words = 5 },
+        .{ .tag = .fail, .steps = 2, .words = 4 },
+        null,
+    } }, said);
+    try std.testing.expectFmt("more than 9 words to read (it holds 5, in 5 steps); most: top_level 3 steps, 5 words; fail 2 steps, 4 words", "{f}", .{said});
+    // Nothing read: there is no kind to name.
+    try std.testing.expectError(error.ConfigurationBudget, build.load(a, bytes, .{ .limits = .{ .words = 0 }, .diagnostics = &said }));
+    try std.testing.expectFmt("more than 0 words to read (it holds 5, in 5 steps)", "{f}", .{said});
+    // Any other failure leaves the diagnostics as they were.
+    const before = said;
+    try std.testing.expectError(error.MalformedConfiguration, build.load(a, "bad", .{ .diagnostics = &said }));
+    try std.testing.expectEqualDeep(before, said);
+}
+
+test "a string ends inside the string table, however long it is and whatever follows the last one" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const long = try a.alloc(u8, 100_000);
+    @memset(long, 'a');
+    var wip: C.Wip = .init(a);
+    const name = try wip.addString(long);
+    const extended = try wip.addExtraErased(C.Step.TopLevel, .{ .description = name });
+    _ = try written(a, &wip, &.{extended});
+    // Bytes the build holds are not ended by a zero.
+    const bytes = try wip.addBytes("tail");
+    const c = try build.load(a, try written(a, &wip, &.{}), .{});
+    try std.testing.expectEqualStrings(long, c.steps[0].extended.cast(&c, C.Step.TopLevel).?.description.slice(&c));
+    wip.steps.items[0].name = @fromBackingInt(bytes.index - 1);
+    _ = try build.load(a, try written(a, &wip, &.{}), .{});
+    wip.steps.items[0].name = @fromBackingInt(bytes.index);
+    try std.testing.expectError(error.MalformedConfiguration, build.load(a, try written(a, &wip, &.{}), .{}));
+}
+
+test "a build of more than a million generated files loads" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const bytes = try a.dupe(u8, try seed(a));
+    std.mem.writeInt(u32, bytes[@offsetOf(C.Header, "generated_files_len")..][0..4], 1_000_001, @import("builtin").target.cpu.arch.endian());
+    try std.testing.expectEqual(1_000_001, (try build.load(a, bytes, .{})).generated_files_len);
 }
 
 fn frame(out: *std.Io.Writer, tag: std.zig.Server.Message.Tag, body: []const u8) !void {
@@ -228,7 +352,7 @@ test "build protocol distinguishes compiler messages and rejects truncated unkno
     bad[4..8].* = .{ 0xff, 0xff, 0xff, 0xff };
     reader = std.Io.Reader.fixed(bad);
     try std.testing.expectError(error.ProtocolFrameTooLong, build.notification(arena.allocator(), &reader));
-    try std.testing.expectError(error.MalformedConfiguration, build.load(arena.allocator(), "bad"));
+    try std.testing.expectError(error.MalformedConfiguration, build.load(arena.allocator(), "bad", .{}));
 }
 
 test "a module of the checked package reached through a second package is named as the repository's" {
@@ -257,7 +381,7 @@ test "bounded protocol and configuration fuzzer" {
             const mutated = try a.dupe(u8, seeded);
             const position = shakedown.gen.intRange(s, usize, 0, mutated.len - 1);
             mutated[position] = shakedown.gen.int(s, u8);
-            _ = build.load(a, mutated) catch |err| switch (err) {
+            _ = build.load(a, mutated, .{}) catch |err| switch (err) {
                 error.OutOfMemory => return err,
                 else => {},
             };

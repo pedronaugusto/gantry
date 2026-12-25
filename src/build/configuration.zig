@@ -3,6 +3,55 @@
 const std = @import("std");
 const C = std.Build.Configuration;
 pub const LoadError = error{ MalformedConfiguration, ConfigurationBudget, OutOfMemory };
+
+/// What `load` may take.
+pub const Limits = struct {
+    /// Words read of the configuration's entries. Null follows its size: 8 for each word it
+    /// holds. `load` reads an entry once for each kind of entry it is taken as, and Zig's build
+    /// writes one stretch of words as 6 kinds at most, the ones it keeps in one table to write
+    /// equal entries once. So a build of any size loads, and lists laid over each other, whose
+    /// reading grows with the square of their length, are refused.
+    words: ?usize = null,
+
+    const words_each = 8;
+};
+
+pub const LoadOptions = struct {
+    limits: Limits = .{},
+    /// Filled when `load` fails with `error.ConfigurationBudget`, and else left as it was.
+    diagnostics: ?*LoadDiagnostics = null,
+};
+
+/// Why `load` refused a configuration as too much to read, for a caller to print: `{f}` completes
+/// "the build's configuration takes".
+pub const LoadDiagnostics = struct {
+    /// The limit on words read.
+    limit: usize = 0,
+    /// Words read when the next entry would have passed it.
+    read: usize = 0,
+    /// Words the configuration holds.
+    words: usize = 0,
+    /// Steps the configuration holds.
+    steps: usize = 0,
+    /// The kinds of step that took the most of the words read, the most first.
+    largest: [3]?StepKind = @splat(null),
+
+    pub const StepKind = struct {
+        tag: C.Step.Tag,
+        /// Steps of the kind that were read.
+        steps: usize,
+        /// Words read for them. What several steps share counts for the first of them.
+        words: usize,
+    };
+
+    pub fn format(d: LoadDiagnostics, w: *std.Io.Writer) std.Io.Writer.Error!void {
+        try w.print("more than {d} words to read (it holds {d}, in {d} step{s})", .{ d.limit, d.words, d.steps, if (d.steps == 1) "" else "s" });
+        for (d.largest, 0..) |each, n| {
+            const kind = each orelse break;
+            try w.print("{s}{t} {d} step{s}, {d} words", .{ if (n == 0) "; most: " else "; ", kind.tag, kind.steps, if (kind.steps == 1) "" else "s", kind.words });
+        }
+    }
+};
 const RefKind = enum { module, imports, deps, package, path, target, query, environment, system_lib, c_file, c_files, rc_file, arg, config_value, strings };
 const types = .{ C.Module, C.ImportTable, C.Deps, C.Package, C.LazyPath, C.ResolvedTarget, C.TargetQuery, C.EnvironMap, C.SystemLib, C.CSourceFile, C.CSourceFiles, C.RcSourceFile, C.Step.Run.Arg, C.Step.ConfigHeader.Value, struct { strings: C.Storage.LengthPrefixedList(C.String) } };
 const Ref = struct { kind: RefKind, index: u32 };
@@ -26,13 +75,41 @@ const Guard = struct {
     pending: std.ArrayList(Ref) = .empty,
     seen: std.AutoHashMapUnmanaged(u64, void) = .empty,
     depth: usize = 0,
-    budget: usize = 1000000,
-    string_budget: usize = 64 * 1024 * 1024,
+    limit: usize,
+    read: usize = 0,
+    /// Where the string table's last zero is: a string that begins there or before it ends inside
+    /// the table, and one after it does not.
+    last_zero: ?usize,
+    /// The kind of step being read, and what each kind has taken.
+    under: ?C.Step.Tag = null,
+    taken: std.EnumArray(C.Step.Tag, Taken) = .initFill(.{}),
+    diagnostics: ?*LoadDiagnostics,
 
+    const Taken = struct { steps: usize = 0, words: usize = 0 };
+
+    /// The words the next entry reads, counted before they are.
+    fn charge(g: *Guard, count: usize) error{ConfigurationBudget}!void {
+        if (count > g.limit - g.read) return g.refused();
+        g.read += count;
+        if (g.under) |tag| g.taken.getPtr(tag).words += count;
+    }
+    fn refused(g: *Guard) error{ConfigurationBudget} {
+        const d = g.diagnostics orelse return error.ConfigurationBudget;
+        d.* = .{ .limit = g.limit, .read = g.read, .words = g.c.extra.len, .steps = g.c.steps.len };
+        for (&d.largest) |*place| {
+            var most: ?C.Step.Tag = null;
+            for (std.enums.values(C.Step.Tag)) |tag| {
+                if (g.taken.get(tag).words > if (most) |held| g.taken.get(held).words else 0) most = tag;
+            }
+            const tag = most orelse break;
+            place.* = .{ .tag = tag, .steps = g.taken.get(tag).steps, .words = g.taken.get(tag).words };
+            g.taken.getPtr(tag).words = 0;
+        }
+        return error.ConfigurationBudget;
+    }
     fn span(g: *Guard, i: *usize, count: usize) LoadError![]const u32 {
         if (i.* > g.c.extra.len or count > g.c.extra.len - i.*) return error.MalformedConfiguration;
-        if (count > g.budget) return error.ConfigurationBudget;
-        g.budget -= count;
+        try g.charge(count);
         const slice = g.c.extra[i.*..][0..count];
         i.* += count;
         return slice;
@@ -48,12 +125,8 @@ const Guard = struct {
             return;
         }
         if (T == C.String) {
-            const index = @backingInt(v);
-            if (index >= g.c.string_bytes.len) return error.MalformedConfiguration;
-            const tail = g.c.string_bytes[index..];
-            const length = std.mem.findScalar(u8, tail[0..@min(tail.len, 32768)], 0) orelse return error.MalformedConfiguration;
-            if (length + 1 > g.string_budget) return error.ConfigurationBudget;
-            g.string_budget -= length + 1;
+            const last = g.last_zero orelse return error.MalformedConfiguration;
+            if (@backingInt(v) > last) return error.MalformedConfiguration;
             return;
         }
         if (T == C.Step.Index) {
@@ -108,7 +181,8 @@ const Guard = struct {
         }
     }
     fn decode(g: *Guard, comptime T: type, i: *usize) LoadError!T {
-        if (g.depth >= 64) return error.ConfigurationBudget;
+        // Zig's entries nest two deep.
+        if (g.depth >= 64) return error.MalformedConfiguration;
         g.depth += 1;
         defer g.depth -= 1;
         switch (@typeInfo(T)) {
@@ -129,8 +203,9 @@ const Guard = struct {
             },
             .@"union" => |info| {
                 const Tag = info.tag_type.?;
-                var copy = i.*;
-                const raw = (try g.span(&copy, 1))[0];
+                // Read again, and counted, as the variant's own first word.
+                if (i.* >= g.c.extra.len) return error.MalformedConfiguration;
+                const raw = g.c.extra[i.*];
                 // Only the tag is common across variants. Validate reserved
                 // fields after decoding the selected variant's actual flags.
                 const selected = std.enums.fromInt(Tag, @as(@Int(.unsigned, @bitSizeOf(Tag)), @truncate(raw))) orelse return error.MalformedConfiguration;
@@ -222,7 +297,7 @@ const Guard = struct {
                     const tag = std.enums.fromInt(T.Tag, @as(@Int(.unsigned, @bitSizeOf(T.Tag)), @truncate(raw))) orelse return error.MalformedConfiguration;
                     _ = tag;
                     count += 1;
-                    if (count > g.budget) return error.ConfigurationBudget;
+                    if (count > g.limit - g.read) return g.refused();
                     if (raw >> @bitSizeOf(T.Tag) != 0) break;
                 }
                 _ = try g.span(i, (count * @bitSizeOf(T.Meta) + 31) / 32);
@@ -244,34 +319,60 @@ const Guard = struct {
             else => @compileError("unsupported configuration storage"),
         }
     }
+    /// A step, and what it leads to that no step before it did.
+    fn step(g: *Guard, s: C.Step) LoadError!void {
+        const at = @backingInt(s.extended);
+        if (at >= g.c.extra.len) return error.MalformedConfiguration;
+        const tag = std.enums.fromInt(C.Step.Tag, @as(@Int(.unsigned, @bitSizeOf(C.Step.Tag)), @truncate(g.c.extra[at]))) orelse return error.MalformedConfiguration;
+        g.under = tag;
+        defer g.under = null;
+        g.taken.getPtr(tag).steps += 1;
+        try g.value(C.Step, s);
+        try g.follow();
+    }
+    /// Every entry reached and not yet read.
+    fn follow(g: *Guard) LoadError!void {
+        while (g.pending.pop()) |ref| switch (ref.kind) {
+            inline else => |kind| {
+                var i: usize = ref.index;
+                _ = try g.decode(types[@backingInt(kind)], &i);
+            },
+        };
+    }
 };
 
-pub fn load(a: std.mem.Allocator, bytes: []const u8) LoadError!C {
-    if (bytes.len < @sizeOf(C.Header) or bytes.len > 64 * 1024 * 1024) return error.MalformedConfiguration;
+/// The configuration `bytes` holds, on `a`: every index of an entry and offset of a string that it
+/// reaches from its steps, options and dependencies leads inside it. The bytes are not kept. One that takes more words to read than
+/// `Limits.words` allows is `error.ConfigurationBudget`, and `LoadOptions.diagnostics` says what
+/// took them.
+pub fn load(a: std.mem.Allocator, bytes: []const u8, options: LoadOptions) LoadError!C {
+    if (bytes.len < @sizeOf(C.Header)) return error.MalformedConfiguration;
     const header = std.mem.bytesToValue(C.Header, bytes[0..@sizeOf(C.Header)]);
     var expected: usize = @sizeOf(C.Header);
     inline for (.{ .{ header.string_bytes_len, u8 }, .{ header.steps_len, C.Step }, .{ header.path_deps_len, C.PathDep }, .{ header.unlazy_deps_len, C.String }, .{ header.system_integrations_len, C.SystemIntegration }, .{ header.available_options_len, C.AvailableOption }, .{ header.search_prefixes_len, C.String }, .{ header.extra_len, u32 } }) |part| {
         expected = std.math.add(usize, expected, std.math.mul(usize, part[0], @sizeOf(part[1])) catch return error.MalformedConfiguration) catch return error.MalformedConfiguration;
     }
-    if (expected != bytes.len or header.steps_len == 0 or @backingInt(header.default_step) >= header.steps_len or header.generated_files_len > 1000000 or @as(u32, @bitCast(header.flags)) > 1) return error.MalformedConfiguration;
+    if (expected != bytes.len or header.steps_len == 0 or @backingInt(header.default_step) >= header.steps_len or @as(u32, @bitCast(header.flags)) > 1) return error.MalformedConfiguration;
     var reader = std.Io.Reader.fixed(bytes);
     const c = C.load(a, &reader) catch |err| return if (err == error.OutOfMemory) error.OutOfMemory else error.MalformedConfiguration;
     var copies = std.heap.ArenaAllocator.init(a);
     defer copies.deinit();
-    var g: Guard = .{ .a = a, .scratch = copies.allocator(), .c = &c };
+    var g: Guard = .{
+        .a = a,
+        .scratch = copies.allocator(),
+        .c = &c,
+        .limit = options.limits.words orelse (c.extra.len *| Limits.words_each),
+        .last_zero = std.mem.findScalarLast(u8, c.string_bytes, 0),
+        .diagnostics = options.diagnostics,
+    };
     defer g.pending.deinit(a);
     defer g.seen.deinit(a);
-    for (c.steps) |step| try g.value(C.Step, step);
+    for (c.steps) |step| try g.step(step);
     for (c.path_deps) |dep| try g.value(C.PathDep, dep);
     for (c.unlazy_deps) |s| try g.value(C.String, s);
     for (c.search_prefixes) |s| try g.value(C.String, s);
     for (c.available_options) |opt| try g.value(C.AvailableOption, opt);
     for (c.system_integrations) |opt| try g.value(C.SystemIntegration, opt);
-    while (g.pending.pop()) |ref| switch (ref.kind) {
-        inline else => |kind| {
-            var i: usize = ref.index;
-            _ = try g.decode(types[@backingInt(kind)], &i);
-        },
-    };
+    try g.follow();
     return c;
 }

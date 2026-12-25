@@ -17,9 +17,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A path pattern without `/` names a file of the graph's root. It matched the last component of a path at any depth: write `**/main.zig` for that. This is so wherever gantry reads a path pattern: every rule, `Options.test_paths`, a named module's `from`, a report's layers, `rules.matches` and `rules.Globs`.
 - `Dependency.Scope.workspace`, the second new scope, is an entry of a `Cargo.toml`'s `[workspace.dependencies]`, which was `runtime`: what the workspace's members may inherit, and no dependency of the package at its root. A switch over every scope needs its prong.
 - `gantry.zig_build.notification` fails with the new `gantry.zig_build.NotificationError`, which has no `EndOfStream` (output cut short is `TruncatedProtocolFrame`), and `gantry.zig_build.modules`, `gantry.zig_build.packagePath` and `gantry.zig_build.named` with `std.mem.Allocator.Error` alone. A switch over their errors drops the prongs for others.
+- `gantry.zig_build.load`, which is `gantry.zig_build.configuration.load`, takes a third argument, `gantry.zig_build.LoadOptions`: write `.{}` for what it did. A configuration that is only large is no error any more: one over 64 MiB, of more than 1,000,000 generated files or with a string over 32 KiB was `error.MalformedConfiguration`.
 
 ### Added
 
+- `gantry.zig_build.Limits`: how much `load` may read, in `words`. By default it follows the configuration's size, 8 words read for each it holds, where it was 1,000,000 words whatever the build: a build Zig wrote loads however large it is, and one whose lists are laid over each other is refused.
+- `gantry.zig_build.LoadDiagnostics`: why `load` failed with `error.ConfigurationBudget`: the limit, the words read, the words and steps the build holds, and the three kinds of step that took the most words. `{f}` prints it.
 - `manifests.zon_lists`: the fields of a `build.zig.zon` that list packages, Zig's own first.
 - `Reference.form`: how the source spells a reference, a `gantry.frontend.Form`, such as a Rust `mod`, a `use` path or a crate's name.
 - `Dependency.Scope.depends`: whether the package depends on what is declared so, false for `override` and `workspace`.
