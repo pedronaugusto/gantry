@@ -33,6 +33,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- `gantry.zig_build.load` checks the values of a config header step and the directories an install step names: each is one the configuration holds, or `error.MalformedConfiguration`.
 - A frontend listed in `Options.frontends` reads its language in gantry's place in every pass of a scan: one listed for Go, Java or Rust, or for Python with `python_star_reexports` on, was passed over, its token units with it.
 - A `build.zig.zon` with a float std's reader does not take (`0x.p1`, `0.0_05e94`) no longer stops the program.
 - A dependency rule takes a Zig import of a package its manifest pins in `.dev_dependencies` or `.tools` as declared. It was reported `undeclared`.

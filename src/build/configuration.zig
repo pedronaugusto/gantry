@@ -3,9 +3,20 @@
 const std = @import("std");
 const C = std.Build.Configuration;
 pub const LoadError = error{ MalformedConfiguration, ConfigurationBudget, OutOfMemory };
-const RefKind = enum { module, imports, deps, package, path, target, query, environment, system_lib, c_file, c_files, rc_file, arg, strings };
-const types = .{ C.Module, C.ImportTable, C.Deps, C.Package, C.LazyPath, C.ResolvedTarget, C.TargetQuery, C.EnvironMap, C.SystemLib, C.CSourceFile, C.CSourceFiles, C.RcSourceFile, C.Step.Run.Arg, struct { strings: C.Storage.LengthPrefixedList(C.String) } };
+const RefKind = enum { module, imports, deps, package, path, target, query, environment, system_lib, c_file, c_files, rc_file, arg, config_value, strings };
+const types = .{ C.Module, C.ImportTable, C.Deps, C.Package, C.LazyPath, C.ResolvedTarget, C.TargetQuery, C.EnvironMap, C.SystemLib, C.CSourceFile, C.CSourceFiles, C.RcSourceFile, C.Step.Run.Arg, C.Step.ConfigHeader.Value, struct { strings: C.Storage.LengthPrefixedList(C.String) } };
 const Ref = struct { kind: RefKind, index: u32 };
+/// The enums open to values they do not name that point nowhere. `Guard.value` refuses to compile
+/// for any other it has no check for: such a value is an index or an offset, and one passed over
+/// is read out of bounds by whoever follows it.
+const pointless = .{
+    // A size in units of 256 bytes.
+    C.MaxRss,
+    // The exponent of a power of two.
+    C.Alignment,
+    // A version's number.
+    std.Target.Os.WindowsVersion,
+};
 const Guard = struct {
     a: std.mem.Allocator,
     /// What a decoded list is copied into, freed when the load ends: the guard reads each
@@ -54,6 +65,8 @@ const Guard = struct {
             return;
         }
         if (T == C.StringList) return g.enqueue(.strings, @backingInt(v));
+        // One of the directories it names, or the offset of a path's string.
+        if (T == C.InstallDestDir) return if (std.enums.tagName(T, v) == null) g.value(C.String, @fromBackingInt(@backingInt(v)));
         if (T == C.OptionalString or T == C.OptionalStringList or T == C.OptionalGeneratedFileIndex or T == C.Package.OptionalIndex or T == C.LazyPath.OptionalIndex or T == C.ResolvedTarget.OptionalIndex or T == C.TargetQuery.OptionalIndex) {
             if (v.unwrap()) |some| try g.value(@TypeOf(some), some);
             return;
@@ -61,6 +74,8 @@ const Guard = struct {
         inline for (types, 0..) |S, kind| {
             if (S != types[types.len - 1] and T == S.Index) {
                 if (T == C.Package.Index and v == .root) return;
+                // The commonest values are named by the index itself.
+                if (T == C.Step.ConfigHeader.Value.Index and std.enums.tagName(T, v) != null) return;
                 return g.enqueue(@fromBackingInt(@intCast(kind)), @backingInt(v));
             }
         }
@@ -82,9 +97,14 @@ const Guard = struct {
                     }
                 } else if (info.mode == .exhaustive) {
                     _ = std.enums.fromInt(T, @backingInt(v)) orelse return error.MalformedConfiguration;
+                } else comptime {
+                    for (pointless) |P| {
+                        if (T == P) break;
+                    } else @compileError("no check for the values of " ++ @typeName(T));
                 }
             },
-            else => {},
+            .void, .bool, .int => {},
+            else => @compileError("no check for the values of " ++ @typeName(T)),
         }
     }
     fn decode(g: *Guard, comptime T: type, i: *usize) LoadError!T {
@@ -241,12 +261,7 @@ pub fn load(a: std.mem.Allocator, bytes: []const u8) LoadError!C {
     var g: Guard = .{ .a = a, .scratch = copies.allocator(), .c = &c };
     defer g.pending.deinit(a);
     defer g.seen.deinit(a);
-    for (c.steps) |step| {
-        try g.value(C.String, step.name);
-        try g.value(C.Package.Index, step.owner);
-        try g.value(C.Deps.Index, step.deps);
-        try g.value(@TypeOf(step.extended), step.extended);
-    }
+    for (c.steps) |step| try g.value(C.Step, step);
     for (c.path_deps) |dep| try g.value(C.PathDep, dep);
     for (c.unlazy_deps) |s| try g.value(C.String, s);
     for (c.search_prefixes) |s| try g.value(C.String, s);

@@ -18,6 +18,16 @@ fn seed(a: std.mem.Allocator) ![]const u8 {
     return a.dupe(u8, writer.written());
 }
 
+/// The configuration `wip` holds, as Zig's build writes it: each entry of `extended` is a step's.
+fn written(a: std.mem.Allocator, wip: *C.Wip, extended: []const u32) ![]const u8 {
+    const name = try wip.addString("test");
+    const deps = try wip.addExtra(C.Deps, .{ .steps = .{ .slice = &.{} } });
+    for (extended) |each| try wip.steps.append(wip.gpa, .{ .name = name, .owner = .root, .deps = deps, .max_rss = .none, .extended = @fromBackingInt(each) });
+    var writer: std.Io.Writer.Allocating = .init(a);
+    try wip.write(&writer.writer, .{ .default_step = @fromBackingInt(0), .generated_files_len = 1, .poisoned = false });
+    return writer.written();
+}
+
 fn allocate(gpa: std.mem.Allocator) !void {
     var no_resize = shakedown.alloc.NoResize.init(gpa);
     var arena = std.heap.ArenaAllocator.init(no_resize.allocator());
@@ -45,6 +55,68 @@ test "build configuration bounds reserved bits and every allocation failure" {
     // TopLevel reserved flag bits must remain zero.
     bad[bad.len - 5] |= 0x80;
     try std.testing.expectError(error.MalformedConfiguration, build.load(a, bad));
+}
+
+/// A build of one config header step whose one value is at `index`, or is the string at `value`.
+fn configHeader(a: std.mem.Allocator, index: C.Step.ConfigHeader.Value.Index, value: ?C.String) ![]const u8 {
+    var wip: C.Wip = .init(a);
+    const name = try wip.addString("NAME");
+    const at = if (value) |string| try wip.addExtra(C.Step.ConfigHeader.Value, .{
+        .flags = .{ .tag = .string, .small = 0 },
+        .i64 = .{ .value = null },
+        .u64 = .{ .value = null },
+        .ident = .{ .value = null },
+        .string = .{ .value = string },
+    }) else index;
+    const extended = try wip.addExtraErased(C.Step.ConfigHeader, .{
+        .flags = .{ .template_file = false, .style = .blank, .input_size_limit = false, .include_guard = false },
+        .template_file = .{ .value = null },
+        .generated_dir = @fromBackingInt(0),
+        .input_size_limit = .{ .value = null },
+        .include_path = name,
+        .include_guard = .{ .value = null },
+        .values = .{ .slice = &.{.{ .key = name, .index = at }} },
+    });
+    return written(a, &wip, &.{extended});
+}
+
+test "a config header's value is one the configuration holds" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    for ([_]C.Step.ConfigHeader.Value.Index{ .int_0, .int_1, .bool_false, .bool_true, .undef, .defined }) |named| _ = try build.load(a, try configHeader(a, named, null));
+    const c = try build.load(a, try configHeader(a, .undef, @fromBackingInt(0)));
+    const pair = c.steps[0].extended.cast(&c, C.Step.ConfigHeader).?.values.slice[0];
+    try std.testing.expectEqualStrings("NAME", pair.index.unpack(&c).string);
+    try std.testing.expectError(error.MalformedConfiguration, build.load(a, try configHeader(a, @fromBackingInt(1 << 20), null)));
+    try std.testing.expectError(error.MalformedConfiguration, build.load(a, try configHeader(a, .undef, @fromBackingInt(1 << 20))));
+}
+
+/// A build of one step that installs a directory into `dest`, or into the path `sub_path`.
+fn installDir(a: std.mem.Allocator, dest: C.InstallDestDir, sub_path: ?[]const u8) ![]const u8 {
+    var wip: C.Wip = .init(a);
+    const name = try wip.addString("share");
+    const source = try wip.addExtraErased(C.LazyPath.SourcePath, .{ .owner = .root, .sub_path = name });
+    const extended = try wip.addExtraErased(C.Step.InstallDir, .{
+        .flags = .{ .dest_sub_path = false, .exclude_extensions = false, .include_extensions = false, .include_extensions_active = false, .blank_extensions = false },
+        .source_dir = @fromBackingInt(source),
+        .dest_dir = if (sub_path) |path| .initCustom(try wip.addString(path)) else dest,
+        .dest_sub_path = .{ .value = null },
+        .exclude_extensions = .{ .slice = &.{} },
+        .include_extensions = .{ .slice = &.{} },
+        .blank_extensions = .{ .slice = &.{} },
+    });
+    return written(a, &wip, &.{extended});
+}
+
+test "a directory to install into is a named one or a path the configuration holds" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    for ([_]C.InstallDestDir{ .none, .prefix, .lib, .bin, .header }) |named| _ = try build.load(a, try installDir(a, named, null));
+    const c = try build.load(a, try installDir(a, .none, "share/doc"));
+    try std.testing.expectEqualStrings("share/doc", c.steps[0].extended.cast(&c, C.Step.InstallDir).?.dest_dir.unpack().?.sub_path.slice(&c));
+    try std.testing.expectError(error.MalformedConfiguration, build.load(a, try installDir(a, @fromBackingInt(1 << 20), null)));
 }
 
 fn frame(out: *std.Io.Writer, tag: std.zig.Server.Message.Tag, body: []const u8) !void {
