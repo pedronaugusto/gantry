@@ -8,14 +8,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Breaking
 
-- The module `gantry.zig` is gone: its `build` is `gantry.zig_build`, and a scan needs no frontend for Zig.
+- The module `gantry.zig` is gone: its `build` is `gantry.zig_build`, and its `frontend` has nothing in its place, as a scan needs none for Zig (`zig.build`, `zig.frontend`).
 - `gantry.zig_frontend` is gone: drop it from `Options.frontends`, and write `.{ .language = .zig }` for `gantry.imports`.
-- `error.FrontendMissing` is gone from `ImportsError` and `ScanError`, which no scan or read returned: drop its switch prong.
+- `error.FrontendMissing` is gone from `ImportsError` and `ScanError`, which no scan or read returned: drop its prong from a switch over the errors of `imports` or `scan`.
 - A `build.zig.zon` declares the packages of its `.dev_dependencies`, `.tools` and `.overrides` too, the lists bay reads, after those of `.dependencies`: `manifests.parse` and `manifests.read` give each with its list as `group`, as `graph.dependencies()` does. The first two are `development` by `scope()`. A caller that wants what a consumer fetches keeps those whose `group` is `dependencies`.
-- `Dependency.Scope.override` is new, an entry of `.overrides`: the root's word on which copy of a package is built, and no dependency. A switch over every scope needs its prong, and a reader of what a package depends on passes it over, as a dependency rule does.
-- `ImportExpression.zon_dependencies` is new, a `.dev_dependencies`, `.tools` or `.overrides` that is no list of packages: a switch over every value needs its prong, and `strict_imports` refuses it.
+- `Dependency.Scope` has two new values. `Dependency.Scope.override` is an entry of `.overrides`: the root's word on which copy of a package is built, and no dependency. A switch over every scope needs its prong, and a reader of what a package depends on passes it over, as a dependency rule does.
+- `ImportExpression`, which is `frontend.ImportExpression`, has a new value, `ImportExpression.zon_dependencies`, for a `.dev_dependencies`, `.tools` or `.overrides` that is no list of packages: a switch over every value needs its prong, and `strict_imports` refuses it.
 - A path pattern without `/` names a file of the graph's root. It matched the last component of a path at any depth: write `**/main.zig` for that. This is so wherever gantry reads a path pattern: every rule, `Options.test_paths`, a named module's `from`, a report's layers, `rules.matches` and `rules.Globs`.
-- `Dependency.Scope.workspace` is new, an entry of a `Cargo.toml`'s `[workspace.dependencies]`, which was `runtime`: what the workspace's members may inherit, and no dependency of the package at its root. A switch over every scope needs its prong.
+- `Dependency.Scope.workspace`, the second new scope, is an entry of a `Cargo.toml`'s `[workspace.dependencies]`, which was `runtime`: what the workspace's members may inherit, and no dependency of the package at its root. A switch over every scope needs its prong.
 - `gantry.zig_build.notification` fails with the new `gantry.zig_build.NotificationError`, which has no `EndOfStream` (output cut short is `TruncatedProtocolFrame`), and `gantry.zig_build.modules`, `gantry.zig_build.packagePath` and `gantry.zig_build.named` with `std.mem.Allocator.Error` alone. A switch over their errors drops the prongs for others.
 
 ### Added
