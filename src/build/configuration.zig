@@ -342,9 +342,9 @@ const Guard = struct {
 };
 
 /// The configuration `bytes` holds, on `a`: every index of an entry and offset of a string that it
-/// reaches from its steps, options and dependencies leads inside it. The bytes are not kept. One that takes more words to read than
-/// `Limits.words` allows is `error.ConfigurationBudget`, and `LoadOptions.diagnostics` says what
-/// took them.
+/// reaches from its steps, options and dependencies leads inside it. The bytes are not kept. One
+/// that takes more words to read than `Limits.words` allows is `error.ConfigurationBudget`, and
+/// `LoadOptions.diagnostics` says what took them.
 pub fn load(a: std.mem.Allocator, bytes: []const u8, options: LoadOptions) LoadError!C {
     if (bytes.len < @sizeOf(C.Header)) return error.MalformedConfiguration;
     const header = std.mem.bytesToValue(C.Header, bytes[0..@sizeOf(C.Header)]);
