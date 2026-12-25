@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-25
+
 ### Breaking
 
 - The module `gantry.zig` is gone: its `build` is `gantry.zig_build`, and its `frontend` has nothing in its place, as a scan needs none for Zig (`zig.build`, `zig.frontend`).
@@ -31,6 +33,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- Pins aegis 0.6.0, sweep 0.5.0 and xenoglyph 0.7.0.
 - A `build.zig.zon` is read as Zig reads one, from its syntax tree. A field gantry does not read is held to its syntax
   alone: a call, a sum, an undefined escape or a name given twice there is accepted, where it made the manifest invalid.
 
