@@ -114,7 +114,7 @@ fn readMemory(store: *const std.StringHashMapUnmanaged([]const u8), _: std.mem.A
 }
 
 // Smoke exercises correctness without sampling a benchmark clock.
-var smoke_ticks = std.atomic.Value(i64).init(0);
+var smoke_ticks = std.atomic.Value(usize).init(0);
 fn benchmarkNow(io: std.Io) std.Io.Timestamp {
     if (smoke) return .{ .nanoseconds = smoke_ticks.fetchAdd(1, .monotonic) };
     return std.Io.Clock.awake.now(io);

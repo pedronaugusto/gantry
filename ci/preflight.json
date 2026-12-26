@@ -1,19 +1,9 @@
 {
   "site": {"description": "What depends on what in a codebase: imports across six languages, manifests, layers, cycles and layer rules, in Zig", "category": "development", "license": "MIT"},
   "policy": "family",
-  "sources": [
-    "src"
-  ],
-  "test_roots": [
-    "src/tests.zig"
-  ],
-  "test_support": [
-    "src/testing/**"
-  ],
   "test_dependencies": [
     "shakedown"
   ],
-  "function_exceptions": {},
   "layout_exceptions": {},
   "docs": {
     "zig build docs -- usage": {
@@ -30,39 +20,5 @@
         "gantry"
       ]
     }
-  },
-  "extra_checks": [
-    [
-      "zig",
-      "build",
-      "check-consumer"
-    ]
-  ],
-  "glint_paths": [
-    "src",
-    "bench",
-    "ci",
-    "examples",
-    "build.zig"
-  ],
-  "glint": {
-    "rules": [
-      {
-        "id": "P003",
-        "level": "gate"
-      },
-      {
-        "id": "A001",
-        "level": "gate"
-      },
-      {
-        "id": "A004",
-        "level": "gate"
-      },
-      {
-        "id": "Z026",
-        "level": "gate"
-      }
-    ]
   }
 }

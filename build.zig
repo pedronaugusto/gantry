@@ -64,6 +64,9 @@ pub fn dev(b: *std.Build, tools: type) void {
     const shakedown = shakedown_package.module("shakedown");
     module.addImport("shakedown", shakedown);
     fixtures.root_module.addImport("shakedown", shakedown);
+    // A project that depends on gantry by path, with no packages to
+    // fetch: the build a consumer gets.
+    tools.preflight.addConsumerCheck(b, p, .{ .package = "gantry", .program = p.path("ci/consumer.zig"), .modules = &.{"gantry"} });
     tools.preflight.addCi(b, p, .{
         .tests = test_step,
         // The nightly tier fuzzes the properties and runs the suite under
@@ -81,9 +84,6 @@ pub fn dev(b: *std.Build, tools: type) void {
             .optimize = optimize,
         },
     });
-    // A project that depends on gantry by path, with no packages to
-    // fetch: the build a consumer gets.
-    tools.preflight.addConsumerCheck(b, p, .{ .package = "gantry", .program = p.path("ci/consumer.zig"), .modules = &.{"gantry"} });
 }
 
 /// gantry and aegis in the mode a benchmark builds in:

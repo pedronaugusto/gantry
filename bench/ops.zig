@@ -719,7 +719,7 @@ fn keepUnder(subtree: []const u8, p: []const u8, kind: std.Io.File.Kind) bool {
     return std.mem.startsWith(u8, p, subtree) and p.len > subtree.len and p[subtree.len] == '/';
 }
 
-var smoke_ticks = std.atomic.Value(i64).init(0);
+var smoke_ticks = std.atomic.Value(usize).init(0);
 fn now(io: std.Io) std.Io.Timestamp {
     if (smoke) return .{ .nanoseconds = smoke_ticks.fetchAdd(1, .monotonic) };
     return std.Io.Clock.awake.now(io);
