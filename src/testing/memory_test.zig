@@ -53,10 +53,12 @@ test "scan returns a large file's scratch before reading the next" {
     var source: std.ArrayList(u8) = .empty;
     defer source.deinit(a);
     try source.appendSlice(a, "package big\n");
-    for (0..20_000) |_| try source.appendSlice(a, "var x = 1\n");
+    // Half of these tokens are well over the scratch a scan keeps between files, also on a 32-bit
+    // machine, whose tokens are half the bytes.
+    for (0..40_000) |_| try source.appendSlice(a, "var x = 1\n");
     var module: Module = .{ .importers = 1, .members = 1, .big = source.items };
     _ = try module.scan();
-    const tokens = 100_002 * @sizeOf(lexer_module.Token);
+    const tokens = 200_002 * @sizeOf(lexer_module.Token);
     try std.testing.expect(module.counter.peak_bytes > tokens);
     try std.testing.expect(module.after_big - module.before_big < tokens / 2);
 }
