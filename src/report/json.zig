@@ -1,5 +1,9 @@
 //! JSON for a graph and its findings, SARIF 2.1.0 for findings, and the
 //! byte escapes every report shares.
+//!
+//! The strings are written here and not by a JSON package: a report names
+//! files, and a path may hold bytes that are not UTF-8. A JSON encoder has to
+//! refuse those; a report has to be written, so each such byte is U+FFFD.
 const graph_module = @import("../graph.zig");
 const check_module = @import("../rules/check.zig");
 const std = @import("std");
