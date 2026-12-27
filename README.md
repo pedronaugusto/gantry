@@ -6,10 +6,10 @@ witnesses and checks against caller-defined boundaries.
 
 ## Install
 
-Requires Zig 0.17.1. Fetch with `zig fetch --save
-git+https://github.com/pedronaugusto/gantry`, then obtain the `gantry` module through
-`b.dependency` and add it to your executable's imports. Forward your target and optimize
-settings.
+Requires Zig 0.17.1. Fetch with
+`zig fetch --save "git+https://github.com/pedronaugusto/gantry#v0.6.0"`, then obtain the
+`gantry` module through `b.dependency` and add it to your executable's imports. Forward
+your target and optimize settings.
 
 gantry reads every language itself, and takes no build option that changes what a consumer
 compiles. `gantry.imports` reads one buffer as its `Syntax` says: `.{ .language = l }`, or
