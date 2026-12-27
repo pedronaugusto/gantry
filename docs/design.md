@@ -67,6 +67,10 @@ not fetch, and Zig compiles only what a program uses, so separate modules would
 buy nothing but a second path to the same declaration. The source layers inside
 it are what `ci/layers.zig` enforces, with aegis, sweep and xenoglyph below.
 
+The reports write their JSON strings themselves. A report names files, and a
+path may hold bytes that are not UTF-8. A JSON encoder has to refuse those; a
+report has to be written, so each such byte becomes U+FFFD.
+
 ## Raw-site decisions
 
 - Pending coalescing adds occurrences with the count's checked `add`; overflow
@@ -85,6 +89,10 @@ it are what `ci/layers.zig` enforces, with aegis, sweep and xenoglyph below.
   owners; published aegis scalar types do not add lifetime proof.
 - Progress has one synchronous scan owner. It borrows a path only until
   failure capture copies it; Diagnostics owns that copy across cleanup.
+- The contracts in the code are checked in every build
+  (`aegis.assert.invariant`), those of the hot loops among them: past a broken
+  one gantry would go on to an answer, and a wrong graph looks like a right one. A site becomes a debug
+  assertion only where a measurement shows what the check costs.
 - Raw extraction for formatting and constant/bounds comparisons is a scalar
   observation; no different domain participates. The std Io directory limit
   and reader API remain the OS boundary vocabulary.
