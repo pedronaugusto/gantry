@@ -718,7 +718,7 @@ test "mermaid says why a chart past the nodes it holds is refused" {
 
 test "json holds the structure the report documents" {
     const a = testing.allocator;
-    try json(a, "{\"format\":\"gantry\",\"version\":1,\"nodes\":[{\"path\":\"a\"},{\"path\":\"b\"}],\"edges\":[{\"from\":\"a\",\"to\":\"b\",\"kind\":\"import\",\"count\":1}],\"findings\":[{\"rule\":\"r\",\"reason\":\"forbidden\",\"chain\":[\"a\",\"b\"]}]}");
+    try json(a, "{\"format\":\"gantry\",\"version\":1,\"nodes\":[{\"path\":\"a\"},{\"path\":\"b\"}],\"edges\":[{\"from\":\"a\",\"to\":\"b\",\"kind\":\"import\",\"count\":1}],\"findings\":[{\"rule\":\"r\",\"reason\":\"forbidden\",\"severity\":\"error\",\"chain\":[\"a\",\"b\"]}]}");
     try testing.expectError(error.InvalidJson, json(a, "{\"format\":\"gantry\",\"version\":2,\"nodes\":[],\"edges\":[],\"findings\":[]}"));
     try testing.expectError(error.InvalidJson, json(a, "{\"format\":\"gantry\",\"version\":1,\"nodes\":[{\"path\":\"a\"}],\"edges\":[{\"from\":\"a\",\"to\":\"z\",\"kind\":\"import\",\"count\":1}],\"findings\":[]}"));
     try testing.expectError(error.InvalidJson, json(a, "{\"format\":\"gantry\",\"version\":1,\"nodes\":[{\"path\":\"a\"}],\"edges\":[{\"from\":\"a\",\"to\":\"a\",\"kind\":\"sideways\",\"count\":1}],\"findings\":[]}"));
@@ -734,36 +734,36 @@ test "json requires findings, which the writer always writes" {
 
 test "json reasons are the reasons a Violation has" {
     inline for (@typeInfo(g.rules.Violation.Reason).@"enum".field_names) |name| {
-        try testing.expectEqual([2]usize{ 1, 0 }, try jsonFindings(&.{"{\"rule\":\"r\",\"reason\":\"" ++ name ++ "\"}"}));
+        try testing.expectEqual([2]usize{ 1, 0 }, try jsonFindings(&.{"{\"rule\":\"r\",\"reason\":\"" ++ name ++ "\",\"severity\":\"error\"}"}));
     }
-    try jsonRefuses(&.{ "{\"rule\":\"r\",\"reason\":\"sideways\"}", "{\"rule\":\"r\",\"reason\":1}" });
+    try jsonRefuses(&.{ "{\"rule\":\"r\",\"reason\":\"sideways\",\"severity\":\"error\"}", "{\"rule\":\"r\",\"reason\":1,\"severity\":\"error\"}" });
 }
 
 test "json findings carry the fields the report documents, in their shapes" {
     const with_reference = "\"reference\":{\"from\":\"a\",\"name\":\"x\",\"offset\":0,\"member\":\"m\",\"resolved\":true,\"kind\":\"import\"}";
     const with_token = "\"token\":{\"path\":\"a\",\"kind\":\"identifier\",\"text\":\"t\",\"offset\":3,\"line\":1,\"column\":4}";
     const with_dependency = "\"dependency\":{\"manifest\":\"m\",\"name\":\"n\",\"requirement\":\"\",\"source\":\"\",\"group\":\"dependencies\",\"origin\":\"registry\",\"scope\":\"runtime\"}";
-    try testing.expectEqual([2]usize{ 1, 0 }, try jsonFindings(&.{"{\"rule\":\"r\",\"reason\":\"reference\",\"edge\":{\"from\":\"a\",\"to\":\"b\",\"kind\":\"import\",\"count\":1}," ++ with_reference ++ "," ++ with_token ++ ",\"path\":\"elsewhere\"," ++ with_dependency ++ ",\"package\":\"p\",\"chain\":[\"a\",\"b\"]}"}));
+    try testing.expectEqual([2]usize{ 1, 0 }, try jsonFindings(&.{"{\"rule\":\"r\",\"reason\":\"reference\",\"severity\":\"error\",\"edge\":{\"from\":\"a\",\"to\":\"b\",\"kind\":\"import\",\"count\":1}," ++ with_reference ++ "," ++ with_token ++ ",\"path\":\"elsewhere\"," ++ with_dependency ++ ",\"package\":\"p\",\"chain\":[\"a\",\"b\"]}"}));
     try jsonRefuses(&.{
-        "{\"rule\":\"r\",\"reason\":\"missing\",\"path\":1}",
-        "{\"rule\":\"r\",\"reason\":\"undeclared\",\"package\":true}",
-        "{\"rule\":\"r\",\"reason\":\"missing\",\"note\":\"x\"}",
-        "{\"rule\":\"r\",\"reason\":\"reference\",\"reference\":1}",
-        "{\"rule\":\"r\",\"reason\":\"reference\",\"reference\":{\"from\":\"a\",\"name\":\"x\",\"offset\":0,\"kind\":\"import\"}}",
-        "{\"rule\":\"r\",\"reason\":\"reference\",\"reference\":{\"from\":\"a\",\"name\":\"x\",\"offset\":0,\"resolved\":\"yes\",\"kind\":\"import\"}}",
-        "{\"rule\":\"r\",\"reason\":\"reference\",\"reference\":{\"from\":\"a\",\"name\":\"x\",\"offset\":-1,\"resolved\":true,\"kind\":\"import\"}}",
-        "{\"rule\":\"r\",\"reason\":\"reference\",\"reference\":{\"from\":\"a\",\"name\":\"x\",\"offset\":0,\"resolved\":true,\"kind\":\"sideways\"}}",
-        "{\"rule\":\"r\",\"reason\":\"reference\",\"reference\":{\"from\":\"a\",\"name\":\"x\",\"offset\":0,\"resolved\":true,\"kind\":\"import\",\"extra\":1}}",
-        "{\"rule\":\"r\",\"reason\":\"token\",\"token\":{\"path\":\"a\",\"kind\":\"word\",\"text\":\"t\",\"offset\":3,\"line\":1,\"column\":4}}",
-        "{\"rule\":\"r\",\"reason\":\"token\",\"token\":{\"path\":\"a\",\"kind\":\"string\",\"text\":\"t\",\"offset\":3,\"line\":0,\"column\":4}}",
-        "{\"rule\":\"r\",\"reason\":\"token\",\"token\":{\"path\":\"a\",\"kind\":\"string\",\"offset\":3,\"line\":1,\"column\":4}}",
-        "{\"rule\":\"r\",\"reason\":\"unused\",\"dependency\":{\"manifest\":\"m\",\"name\":\"n\",\"requirement\":\"\",\"source\":\"\",\"group\":\"dependencies\",\"origin\":\"elsewhere\",\"scope\":\"runtime\"}}",
-        "{\"rule\":\"r\",\"reason\":\"unused\",\"dependency\":{\"manifest\":\"m\",\"name\":\"n\",\"requirement\":\"\",\"source\":\"\",\"group\":\"dependencies\",\"origin\":\"local\",\"scope\":\"always\"}}",
-        "{\"rule\":\"r\",\"reason\":\"unused\",\"dependency\":{\"manifest\":\"m\",\"name\":\"n\",\"requirement\":\"\",\"source\":\"\",\"origin\":\"local\",\"scope\":\"runtime\"}}",
+        "{\"rule\":\"r\",\"reason\":\"missing\",\"severity\":\"error\",\"path\":1}",
+        "{\"rule\":\"r\",\"reason\":\"undeclared\",\"severity\":\"error\",\"package\":true}",
+        "{\"rule\":\"r\",\"reason\":\"missing\",\"severity\":\"error\",\"note\":\"x\"}",
+        "{\"rule\":\"r\",\"reason\":\"reference\",\"severity\":\"error\",\"reference\":1}",
+        "{\"rule\":\"r\",\"reason\":\"reference\",\"severity\":\"error\",\"reference\":{\"from\":\"a\",\"name\":\"x\",\"offset\":0,\"kind\":\"import\"}}",
+        "{\"rule\":\"r\",\"reason\":\"reference\",\"severity\":\"error\",\"reference\":{\"from\":\"a\",\"name\":\"x\",\"offset\":0,\"resolved\":\"yes\",\"kind\":\"import\"}}",
+        "{\"rule\":\"r\",\"reason\":\"reference\",\"severity\":\"error\",\"reference\":{\"from\":\"a\",\"name\":\"x\",\"offset\":-1,\"resolved\":true,\"kind\":\"import\"}}",
+        "{\"rule\":\"r\",\"reason\":\"reference\",\"severity\":\"error\",\"reference\":{\"from\":\"a\",\"name\":\"x\",\"offset\":0,\"resolved\":true,\"kind\":\"sideways\"}}",
+        "{\"rule\":\"r\",\"reason\":\"reference\",\"severity\":\"error\",\"reference\":{\"from\":\"a\",\"name\":\"x\",\"offset\":0,\"resolved\":true,\"kind\":\"import\",\"extra\":1}}",
+        "{\"rule\":\"r\",\"reason\":\"token\",\"severity\":\"error\",\"token\":{\"path\":\"a\",\"kind\":\"word\",\"text\":\"t\",\"offset\":3,\"line\":1,\"column\":4}}",
+        "{\"rule\":\"r\",\"reason\":\"token\",\"severity\":\"error\",\"token\":{\"path\":\"a\",\"kind\":\"string\",\"text\":\"t\",\"offset\":3,\"line\":0,\"column\":4}}",
+        "{\"rule\":\"r\",\"reason\":\"token\",\"severity\":\"error\",\"token\":{\"path\":\"a\",\"kind\":\"string\",\"offset\":3,\"line\":1,\"column\":4}}",
+        "{\"rule\":\"r\",\"reason\":\"unused\",\"severity\":\"error\",\"dependency\":{\"manifest\":\"m\",\"name\":\"n\",\"requirement\":\"\",\"source\":\"\",\"group\":\"dependencies\",\"origin\":\"elsewhere\",\"scope\":\"runtime\"}}",
+        "{\"rule\":\"r\",\"reason\":\"unused\",\"severity\":\"error\",\"dependency\":{\"manifest\":\"m\",\"name\":\"n\",\"requirement\":\"\",\"source\":\"\",\"group\":\"dependencies\",\"origin\":\"local\",\"scope\":\"always\"}}",
+        "{\"rule\":\"r\",\"reason\":\"unused\",\"severity\":\"error\",\"dependency\":{\"manifest\":\"m\",\"name\":\"n\",\"requirement\":\"\",\"source\":\"\",\"origin\":\"local\",\"scope\":\"runtime\"}}",
     });
 }
 
 test "json chains name only nodes that exist" {
-    try testing.expectEqual([2]usize{ 1, 0 }, try jsonFindings(&.{"{\"rule\":\"r\",\"reason\":\"forbidden\",\"chain\":[\"a\",\"b\"]}"}));
-    try jsonRefuses(&.{"{\"rule\":\"r\",\"reason\":\"forbidden\",\"chain\":[\"a\",\"z\"]}"});
+    try testing.expectEqual([2]usize{ 1, 0 }, try jsonFindings(&.{"{\"rule\":\"r\",\"reason\":\"forbidden\",\"severity\":\"error\",\"chain\":[\"a\",\"b\"]}"}));
+    try jsonRefuses(&.{"{\"rule\":\"r\",\"reason\":\"forbidden\",\"severity\":\"error\",\"chain\":[\"a\",\"z\"]}"});
 }
