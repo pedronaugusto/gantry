@@ -41,7 +41,7 @@ pub const Dependency = t.Dependency;
 pub const Layer = t.Layer;
 /// A node's or directory's dependents and dependencies.
 pub const Coupling = t.Coupling;
-/// A strongly connected component and one closed witness path through it.
+/// A strongly connected component and its shortest cycle, as a closed path.
 pub const Cycle = t.Cycle;
 /// A raw recovered reference from `imports`.
 pub const Spec = t.Spec;

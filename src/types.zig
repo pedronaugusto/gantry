@@ -294,6 +294,9 @@ pub const Coupling = struct {
         return @as(f64, @floatFromInt(c.fan_out)) / @as(f64, @floatFromInt(total));
     }
 };
+/// Files that all reach each other, in path order, and the shortest cycle among
+/// them as a closed path: of those of its length the one that starts lowest,
+/// then the lowest file at each step.
 pub const Cycle = struct { members: []const []const u8, path: []const []const u8 };
 pub fn stringsLess(_: void, a: []const u8, b: []const u8) bool {
     return std.mem.order(u8, a, b) == .lt;

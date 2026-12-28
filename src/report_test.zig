@@ -27,7 +27,7 @@ const rules: g.rules.Rules = .{
     .nothing_imports = &.{.{ .name = "entry files", .to = "**/main.zig" }},
     .required = &.{.{ .name = "named sources", .paths = &.{"src/root.zig"} }},
     .reachable = &.{.{ .name = "reached docs", .entries = &.{"src/main.zig"}, .files = "docs/**" }},
-    .no_cycles = "cycles",
+    .cycles = &.{.{ .name = "cycles" }},
 };
 const layers: []const g.rules.Layer = &.{
     .{ .name = "lang", .patterns = &.{"src/lang/**"} },

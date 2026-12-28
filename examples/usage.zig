@@ -25,7 +25,7 @@ pub fn main(init: std.process.Init) !void {
 
     var findings = try graph.check(gpa, .{
         .nothing_imports = &.{.{ .name = "entry files", .to = "**/main.zig" }},
-        .no_cycles = "no cycles",
+        .cycles = &.{.{ .name = "no cycles" }},
     });
     defer findings.deinit();
     for (findings.items()) |finding| std.log.info("{s}: {s}", .{ finding.rule, @tagName(finding.reason) });

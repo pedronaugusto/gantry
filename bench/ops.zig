@@ -355,7 +355,7 @@ fn rulesWorkload(gpa: std.mem.Allocator, io: std.Io, out: Out, family: []const u
     } else if (std.mem.eql(u8, family, "required")) {
         rules.required = &.{.{ .name = "present", .paths = required.items }};
     } else if (std.mem.eql(u8, family, "cycles")) {
-        rules.no_cycles = "acyclic";
+        rules.cycles = &.{.{ .name = "acyclic" }};
     } else if (std.mem.eql(u8, family, "tokens")) {
         rules.tokens = &token_rule_list;
     } else if (std.mem.eql(u8, family, "transitive")) {

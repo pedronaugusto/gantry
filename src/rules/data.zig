@@ -54,8 +54,24 @@ pub const Reachable = struct {
     because: []const u8 = "",
     severity: Severity = .@"error",
 };
-/// An allowance exempts an edge from just the named rule. It cannot waive
-/// cycles or required paths. A layer name here means OrderedLayers.name.
+/// No cycle of the rule's edges may pass through its files. Files that all
+/// reach each other make one finding, whose chain is their shortest such cycle
+/// from its lowest file back to it: once it is broken the next one shows.
+pub const CycleRule = struct {
+    name: []const u8,
+    /// The files a cycle must pass through one of to be reported.
+    files: []const u8 = "**",
+    /// The edges a cycle is made of; null follows every kind. An allowance
+    /// for the rule takes its edges out.
+    kind: ?t.Kind = null,
+    /// Why the rule is there, for whoever meets its finding.
+    because: []const u8 = "",
+    severity: Severity = .@"error",
+};
+/// An allowance exempts an edge from just the named rule: one of `ordered`,
+/// `forbidden`, `nothing_imports` or `cycles`. Every other rule is about a file
+/// or a name, and says itself what it leaves out. A layer name here means
+/// OrderedLayers.name.
 pub const Allow = struct {
     rule: []const u8,
     from: []const u8 = "**",
@@ -154,8 +170,9 @@ pub const Rules = struct {
     /// Tokens outside their owners' files; the graph must have been scanned
     /// with the same rules in `Options.tokens`.
     tokens: []const TokenRule = &.{},
-    /// null permits cycles; a name enables and identifies the rule.
-    no_cycles: ?[]const u8 = null,
+    /// Cycles, which are permitted unless a rule here says otherwise:
+    /// `&.{.{ .name = "no cycles" }}` permits none.
+    cycles: []const CycleRule = &.{},
 };
 /// A file and, where gantry knows one, a place in it.
 pub const Location = struct {
@@ -185,8 +202,8 @@ pub const Violation = struct {
     dependency: ?*const t.Dependency = null,
     /// The package an undeclared import names, as a slice of its spelling.
     package: ?[]const u8 = null,
-    /// A transitive rule's witness, its first file to its last; empty for
-    /// every other finding. It lives as long as its `Findings`.
+    /// The witness of a transitive or cycle rule, its first file to its last;
+    /// empty for every other finding. It lives as long as its `Findings`.
     chain: []const []const u8 = &.{},
 
     /// Where the finding lies, for every report alike: the file it is about,
@@ -210,7 +227,7 @@ pub const Violation = struct {
         reference,
         /// A required path the graph lacks.
         missing,
-        /// An edge on a cycle.
+        /// A cycle, with its closed path as the chain and its first edge.
         cycle,
         /// A token outside its owners' files.
         token,
@@ -222,7 +239,7 @@ pub const Violation = struct {
         unused,
     };
 };
-/// A check's findings and the chains of its transitive ones, owned until
+/// A check's findings and the chains of those that have one, owned until
 /// `deinit`. Move this owner; do not copy it and deinitialize it twice.
 pub const Findings = struct {
     gpa: std.mem.Allocator,

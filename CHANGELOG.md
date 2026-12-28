@@ -6,12 +6,21 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Breaking
+
+- `rules.Rules.no_cycles` is gone, and `rules.Rules.cycles` is a list of `rules.CycleRule`: write `.cycles = &.{.{ .name = "no cycles" }}` for `.no_cycles = "no cycles"`. A finding is made for each set of files that reach each other, as before.
+
 ### Added
 
 - `because` and `severity` on every rule type of `gantry.rules`, and `because` on `rules.Allow`: why the rule is there, and whether its findings are an `error` (as before), a `warning` or a `note` (`rules.Severity`). A `rules.Violation` carries both, `report.json` writes them, and `report.sarif` gives the severity as the level and the reason as the rule's description.
 - `rules.Findings.count`: how many findings weigh a severity or more.
 - `Edge.at`, a `gantry.Position` (byte offset, line and byte column): the first reference that made the edge. `Reference.line`, `Reference.column`, `Spec.line` and `Spec.column` give each import its line too, by `scan` and by `imports` alike, whichever frontend read it.
 - `rules.Violation.location`: the file a finding is about and the place in it, a `rules.Location`. `report.sarif` gives every finding that has one its line, with or without a reader, and `report.json` writes an edge's place as `at` and a reference's `line` and `column`.
+- `rules.CycleRule`: no cycle of its kind may pass through its files, less the edges allowed for it by `rules.Allow`. The finding's `chain` is the shortest such cycle, closed, from its lowest file.
+
+### Changed
+
+- `Analysis.cycles` gives each component its shortest cycle, the lowest files among several, where it gave the first one a search met.
 
 ## [0.6.0] - 2026-12-25
 

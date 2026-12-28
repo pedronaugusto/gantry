@@ -51,7 +51,7 @@ for (graph.invalid()) |file| {
 
 var findings = try graph.check(gpa, .{
     .nothing_imports = &.{.{ .name = "entry files", .to = "**/main.zig" }},
-    .no_cycles = "no cycles",
+    .cycles = &.{.{ .name = "no cycles" }},
 });
 defer findings.deinit();
 for (findings.items()) |finding| std.log.info("{s}: {s}", .{ finding.rule, @tagName(finding.reason) });
@@ -238,8 +238,8 @@ declaration readers do not validate their entire formats.
 Edges point from an importer to its dependency. `Edge.count` is a `ReferenceCount`: use `.fromRaw(n)` to construct it, `.raw()` to print it, and checked `.add` to combine counts. Diagnostic failure and invalid-file offsets use `ByteOffset`, distinct from occurrence counts.
 Construction sorts and coalesces them; caller edges go through `Graph.fromEdges`.
 Aggregation keeps self edges within directories. Analysis collapses strongly connected
-components for layer calculation; depth is the longest path from a root, and each cycle
-has one closed witness path. An isolated file has depth zero.
+components for layer calculation; depth is the longest path from a root, and each
+component that holds a cycle gives its shortest one as a closed path. An isolated file has depth zero.
 
 An analysis also answers queries over the graph it was made from: `direct(path,
 direction)` lists what a file depends on or what depends on it, `reach(starts,

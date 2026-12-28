@@ -192,7 +192,7 @@ fn allocationScenario(alloc: std.mem.Allocator) !void {
     defer analysis.deinit();
     var dirs = try graph.aggregate(alloc, 1);
     defer dirs.deinit();
-    var findings_owned = try graph.check(alloc, .{ .forbidden = &.{.{ .name = "all" }}, .references = &.{.{ .name = "relative", .relative = true, .suffix = ".zig" }}, .no_cycles = "cycles" });
+    var findings_owned = try graph.check(alloc, .{ .forbidden = &.{.{ .name = "all" }}, .references = &.{.{ .name = "relative", .relative = true, .suffix = ".zig" }}, .cycles = &.{.{ .name = "cycles" }} });
     defer findings_owned.deinit();
     const findings = findings_owned.items();
     try expect(findings.len > 0);

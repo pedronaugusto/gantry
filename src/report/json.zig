@@ -344,7 +344,13 @@ fn message(w: *Writer, f: Violation) Writer.Error!void {
             try body(w, f.edge.?.to);
             try w.writeAll(", which nothing may import");
         },
-        .cycle => {
+        .cycle => if (f.chain.len > 0) {
+            for (f.chain, 0..) |p, i| {
+                if (i > 0) try w.writeAll(" -> ");
+                try body(w, p);
+            }
+            try w.writeAll(" is a cycle");
+        } else {
             try body(w, f.edge.?.from);
             try w.writeAll(" -> ");
             try body(w, f.edge.?.to);

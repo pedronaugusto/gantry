@@ -17,6 +17,8 @@ pub const ReferenceRule = data.ReferenceRule;
 pub const Required = data.Required;
 /// Files every one of which some chain from an entry must reach.
 pub const Reachable = data.Reachable;
+/// Files no cycle may pass through.
+pub const CycleRule = data.CycleRule;
 /// Imports checked against the manifests that govern their files.
 pub const DependencyRule = data.DependencyRule;
 /// Identifiers, string values or code token sequences only owners may spell.

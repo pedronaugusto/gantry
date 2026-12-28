@@ -83,10 +83,14 @@ pub const Filter = struct {
     follow: ?[]const bool = null,
     /// One per node; null passes through every node.
     passable: ?[]const bool = null,
-    fn edge(f: Filter, label: u32) bool {
+    pub fn edge(f: Filter, label: u32) bool {
         return if (f.follow) |follow| follow[label] else true;
     }
-    fn through(f: Filter, v: u32) bool {
+    /// Whether the edge at `index` of `adjacency`'s targets is followed.
+    pub fn takes(f: Filter, adjacency: Adjacency, index: usize) bool {
+        return if (f.follow) |follow| follow[adjacency.label(index)] else true;
+    }
+    pub fn through(f: Filter, v: u32) bool {
         return if (f.passable) |passable| passable[v] else true;
     }
 };

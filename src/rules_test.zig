@@ -45,7 +45,7 @@ test "fixture: layers entry exceptions required modules and no cycles are data" 
         .nothing_imports = &.{.{ .name = "entry", .to = "**/main.zig" }},
         .allowed = &.{.{ .rule = "entry", .from = "daemon/tests.zig", .to = "daemon/main.zig" }},
         .required = &.{.{ .name = "named modules", .paths = &.{ "daemon/station.zig", "daemon/missing.zig" } }},
-        .no_cycles = "acyclic",
+        .cycles = &.{.{ .name = "acyclic" }},
     });
     defer findings_owned.deinit();
     const findings = findings_owned.items();
