@@ -258,7 +258,7 @@ fn fill(gpa: std.mem.Allocator, w: std.mem.Allocator, g: *Graph, reader: anytype
     var java_names = java_packages.keyIterator();
     while (java_names.next()) |name| java_longest = @max(java_longest, name.len);
     const reexports = if (options.python_star_reexports) try exports_module.index(w, gpa, a, g.paths, options.frontends, base_ctx, reader, Reader.readFile, cached, progress, &recorder) else std.StringHashMapUnmanaged([]const []const u8).empty;
-    // Edges wait as path positions outside graph storage: a quarter of an
+    // Edges wait as path positions outside graph storage: far smaller than an
     // `Edge`, and their outgrown buffers go back to the allocator.
     const position = try Graph.positions(w, g.paths);
     var edges: Graph.PendingEdges = .{};

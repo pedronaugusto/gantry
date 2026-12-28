@@ -118,7 +118,8 @@ pub const Independent = struct {
 };
 /// No cycle of the rule's edges may pass through its files. Files that all
 /// reach each other make one finding, whose chain is their shortest such cycle
-/// from its lowest file back to it: once it is broken the next one shows.
+/// from the lowest of the rule's files on it, back to that file: once it is
+/// broken the next one shows.
 pub const CycleRule = struct {
     name: []const u8,
     /// The files a cycle must pass through one of to be reported.

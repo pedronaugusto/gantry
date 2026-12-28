@@ -21,12 +21,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `rules.Findings.count`: how many findings weigh a severity or more.
 - `Edge.at`, a `gantry.Position` (byte offset, line and byte column): the first reference that made the edge. `Reference.line`, `Reference.column`, `Spec.line` and `Spec.column` give each import its line too, by `scan` and by `imports` alike, whichever frontend read it.
 - `rules.Violation.location`: the file a finding is about and the place in it, a `rules.Location`. `report.sarif` gives every finding that has one its line, with or without a reader, and `report.json` writes an edge's place as `at` and a reference's `line` and `column`.
-- `rules.CycleRule`: no cycle of its kind may pass through its files, less the edges allowed for it by `rules.Allow`. The finding's `chain` is the shortest such cycle, closed, from its lowest file.
+- `rules.CycleRule`: no cycle of its kind may pass through its files, less the edges allowed for it by `rules.Allow`. The finding's `chain` is the shortest such cycle, closed, from the lowest of the rule's files on it, and its `path` that file.
 - `rules.Violation.allowance`, the allowance a `stale` finding is about, and `rules.Allow.at`, where it is written, for a caller that read it from a file. `report.json` writes the allowance; `report.sarif` gives a finding about no file no location.
 - `rules.Independent` in `Rules.independent`: files grouped by one pattern, such as `src/features/*`, may not import another group's, directly or, with `transitive`, through files of no group.
 - `rules.OrderedLayers.covers`: the files that must have a layer. Each it matches that no layer names is a finding.
 - `rules.MustImport` in `Rules.must_import`: files that must import a file of `to` or name one of `targets`, directly or by a chain.
-- `rules.Limit` in `Rules.limits`: the least and most files that may import a file, and the most it may import. `rules.Violation.measure` has the count and the limit it is outside of.
+- `rules.Limit` in `Rules.limits`: the least and most files that may import a file, and the most it may import. `rules.Violation.measure`, a `rules.Measure`, has the count and the limit it is outside of.
 - `report.text` and `report.markdown`: findings as lines and as a Markdown table, each with its place, severity, rule and reason. `report.sarif` says the same words.
 - `Graph.neighbours`: the files a pattern matches and those within some steps of them, either way, as a graph of its own, for a drawing of one part. `Graph.NeighboursError` is what it fails with.
 - `rules.refused`: the first pattern of some rules a check would refuse, a `rules.Refusal` with its rule, for a caller that reads rules from a file and has to say which line is wrong.
