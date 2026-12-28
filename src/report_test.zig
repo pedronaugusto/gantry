@@ -380,3 +380,114 @@ test "a stale allowance is reported where it is written, and with no location wh
     try expect(std.mem.find(u8, out.written(), "\"text\": \"the allowance from ** to b exempts nothing\"}}") != null);
     try eq(1, std.mem.count(u8, out.written(), "\"locations\""));
 }
+
+/// What `report.text` and `report.markdown` write of `findings`.
+fn expectWords(findings: []const g.rules.Violation, text: []const u8, markdown: []const u8) !void {
+    var out: std.Io.Writer.Allocating = .init(a);
+    defer out.deinit();
+    try report.text(&out.writer, findings);
+    try std.testing.expectEqualStrings(text, out.written());
+    out.clearRetainingCapacity();
+    try report.markdown(&out.writer, findings);
+    try std.testing.expectEqualStrings(markdown, out.written());
+}
+
+test "text and markdown say where, how grave, what and why" {
+    var graph = try (f.Fixture{ .items = &.{
+        .{ .path = "app.zig", .text = "const c = @import(\"core.zig\");\n" },
+        .{ .path = "core.zig", .text = "// top\nconst a = @import(\"app.zig\");\n" },
+    } }).scan(a, .{});
+    defer graph.deinit();
+    var findings = try graph.check(a, .{
+        .ordered = &.{.{ .name = "layers", .because = "core ships alone\nsee docs|layers.md", .severity = .warning, .layers = &.{
+            .{ .name = "core", .patterns = &.{"core.zig"} },
+            .{ .name = "app", .patterns = &.{"app.zig"} },
+        } }},
+        .required = &.{.{ .name = "readme", .paths = &.{"README.md"} }},
+        .cycles = &.{.{ .name = "cycles", .severity = .note }},
+        .allowed = &.{.{ .rule = "cycles", .from = "none" }},
+    });
+    defer findings.deinit();
+    // `@import` is the reference: column 11 of its line.
+    try expectWords(findings.items(),
+        \\core.zig:2:11: warning: core.zig -> app.zig goes up a layer [layers]
+        \\    core ships alone
+        \\    see docs|layers.md
+        \\README.md: error: README.md is required and missing [readme]
+        \\app.zig:1:11: note: app.zig -> core.zig -> app.zig is a cycle [cycles]
+        \\note: the allowance from none to ** exempts nothing [cycles]
+        \\
+    ,
+        \\| Severity | Where | Finding | Rule |
+        \\|---|---|---|---|
+        \\| warning | `core.zig:2:11` | `core.zig` -> `app.zig` goes up a layer | `layers`: core ships alone see docs\|layers.md |
+        \\| error | `README.md` | `README.md` is required and missing | `readme` |
+        \\| note | `app.zig:1:11` | `app.zig` -> `core.zig` -> `app.zig` is a cycle | `cycles` |
+        \\| note |  | the allowance from `none` to `**` exempts nothing | `cycles` |
+        \\
+    );
+    try expectWords(&.{}, "", "No findings.\n");
+}
+
+test "text and markdown write hostile paths and reasons as one line of what they are" {
+    // A newline, an escape sequence, a direction override, a byte that is no
+    // UTF-8, a table's bar, backticks at both ends and backslashes.
+    const cases = [_]struct { path: []const u8, line: []const u8, cell: []const u8 }{
+        .{ .path = "a\nb", .line = "a\\nb", .cell = "`a\\nb`" },
+        .{ .path = "\x1b[31mred", .line = "\\x1b[31mred", .cell = "`\\x1b[31mred`" },
+        .{ .path = "x\u{202e}gpj.zig", .line = "x\\u{202e}gpj.zig", .cell = "`x\\u{202e}gpj.zig`" },
+        .{ .path = "\u{85}\u{e9}\xff", .line = "\\u{85}\u{e9}\\xff", .cell = "`\\u{85}\u{e9}\\xff`" },
+        .{ .path = "a|b", .line = "a|b", .cell = "`a\\|b`" },
+        .{ .path = "`a``b`", .line = "`a``b`", .cell = "``` `a``b` ```" },
+        .{ .path = " a", .line = " a", .cell = "`  a `" },
+        .{ .path = "a\\b", .line = "a\\\\b", .cell = "`a\\\\b`" },
+        .{ .path = "", .line = "", .cell = "`  `" },
+    };
+    for (cases) |case| {
+        const finding: g.rules.Violation = .{ .rule = case.path, .reason = .missing, .path = "p" };
+        const line = try a.print("p: error: p is required and missing [{s}]\n", .{case.line});
+        defer a.free(line);
+        const table = try a.print("| Severity | Where | Finding | Rule |\n|---|---|---|---|\n| error | `p` | `p` is required and missing | {s} |\n", .{case.cell});
+        defer a.free(table);
+        try expectWords(&.{finding}, line, table);
+    }
+    const reason: g.rules.Violation = .{ .rule = "r", .reason = .missing, .path = "p", .because = "<b>*no*</b> \\ [x](y) \x07\u{200f}`z`" };
+    try expectWords(
+        &.{reason},
+        "p: error: p is required and missing [r]\n    <b>*no*</b> \\\\ [x](y) \\x07\\u{200f}`z`\n",
+        "| Severity | Where | Finding | Rule |\n|---|---|---|---|\n" ++
+            "| error | `p` | `p` is required and missing | `r`: \\<b\\>\\*no\\*\\</b\\> \\\\\\\\ \\[x\\](y) \\\\x07\\\\u{200f}\\`z\\` |\n",
+    );
+}
+
+test "every report of a check is the same bytes in any order of the files and edges" {
+    var reversed_paths: [paths.len][]const u8 = undefined;
+    var reversed_edges: [edges.len]g.Edge = undefined;
+    @memcpy(&reversed_paths, paths);
+    @memcpy(&reversed_edges, edges);
+    std.mem.reverse([]const u8, &reversed_paths);
+    std.mem.reverse(g.Edge, &reversed_edges);
+    var written: [2][5][]u8 = undefined;
+    var made: usize = 0;
+    defer for (0..made) |i| a.free(written[i / 5][i % 5]);
+    for ([_][]const []const u8{ paths, &reversed_paths }, [_][]const g.Edge{ edges, &reversed_edges }, 0..) |p, e, run| {
+        var graph = try g.Graph.fromEdges(a, p, e);
+        defer graph.deinit();
+        var findings = try graph.check(a, rules);
+        defer findings.deinit();
+        for (0..5) |which| {
+            var out: std.Io.Writer.Allocating = .init(a);
+            errdefer out.deinit();
+            switch (which) {
+                0 => try report.text(&out.writer, findings.items()),
+                1 => try report.markdown(&out.writer, findings.items()),
+                2 => try report.json(&out.writer, &graph, findings.items()),
+                3 => try report.sarif(a, std.testing.io, &out.writer, findings.items(), {}, null, .{}),
+                else => try report.dot(a, &out.writer, &graph, .{ .findings = findings.items() }),
+            }
+            written[run][which] = try out.toOwnedSlice();
+            made += 1;
+        }
+    }
+    for (written[0], written[1]) |x, y| try std.testing.expectEqualStrings(x, y);
+}

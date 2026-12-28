@@ -1,5 +1,6 @@
 //! Text for the tools that lay out, draw and annotate: DOT and Mermaid
-//! for a graph, JSON for a graph with its findings, SARIF for findings.
+//! for a graph, JSON for a graph with its findings, SARIF for findings; and
+//! findings for a person, as lines or a Markdown table.
 //! gantry draws nothing itself. Output is the same for the same input.
 const graph_module = @import("graph.zig");
 const std = @import("std");
@@ -8,20 +9,25 @@ const t = @import("types.zig");
 const Graph = graph_module.Graph;
 const data = @import("rules/data.zig");
 const patterns_module = @import("rules/patterns.zig");
-const text = @import("report/json.zig");
+const json_module = @import("report/json.zig");
+const text_module = @import("report/text.zig");
 const Writer = std.Io.Writer;
 
 /// What writing a report fails with: the writer's error, or memory;
 /// `sarif` adds its reader's errors (`SourceError`).
-pub const Error = text.Error || sweep.CompileError;
+pub const Error = json_module.Error || sweep.CompileError;
 /// Nodes, edges and findings as one JSON object.
-pub const json = text.json;
+pub const json = json_module.json;
 /// Findings as a SARIF 2.1.0 log, placed at lines and columns when given a reader.
-pub const sarif = text.sarif;
+pub const sarif = json_module.sarif;
+/// Findings as lines for a terminal: place, severity, finding, rule and reason.
+pub const text = text_module.text;
+/// Findings as a Markdown table, for a pull request or a job's summary.
+pub const markdown = text_module.markdown;
 /// The reader errors `sarif` returns besides `Error`.
-pub const SourceError = text.SourceError;
+pub const SourceError = json_module.SourceError;
 /// Where `sarif` places the scanned root in the repository.
-pub const SarifOptions = text.SarifOptions;
+pub const SarifOptions = json_module.SarifOptions;
 
 pub const Cluster = enum {
     /// Every node at the top, labelled with its path.
@@ -353,7 +359,7 @@ fn dotText(w: *Writer, s: []const u8) Writer.Error!void {
             '\n' => try w.writeAll("\\n"),
             0...0x09, 0x0b...0x1f, 0x7f => try w.print("\\x{x:0>2}", .{c}),
             0x20...0x21, 0x23...0x5b, 0x5d...0x7e => try w.writeByte(c),
-            else => if (text.sequence(s, i)) |n| {
+            else => if (json_module.sequence(s, i)) |n| {
                 try w.writeAll(s[i..][0..n]);
                 i += n;
                 continue;
@@ -380,7 +386,7 @@ fn mermaidText(w: *Writer, s: []const u8) Writer.Error!void {
             '`' => try w.writeAll("#96;"),
             0...0x1f, 0x7f => try w.print("#{d};", .{c}),
             0x20...0x21, 0x24...0x25, 0x27...0x3b, 0x3d, 0x3f...0x5f, 0x61...0x7e => try w.writeByte(c),
-            else => if (text.sequence(s, i)) |n| {
+            else => if (json_module.sequence(s, i)) |n| {
                 try w.writeAll(s[i..][0..n]);
                 i += n;
                 continue;

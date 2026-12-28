@@ -376,6 +376,8 @@ strings of C++, Rust and Nim, Zig's `\\` lines and triple-quoted strings never m
 | `report.mermaid(gpa, w, graph, options)` | A Mermaid flowchart with the same nodes, edges and clusters |
 | `report.json(w, graph, findings)` | Nodes, edges and findings as one JSON object |
 | `report.sarif(gpa, io, w, findings, context, read, options)` | A SARIF 2.1.0 log for GitHub code scanning and other SARIF readers |
+| `report.text(w, findings)` | A line for each finding, as compilers write errors, with the rule's reason under it |
+| `report.markdown(w, findings)` | A Markdown table of the findings, for a pull request or a job's summary |
 
 Drawings list nodes in path order, then edges in the graph's order. `cluster` is
 `.none`, `.directory` (nested boxes, nodes labelled with their last component) or
@@ -386,17 +388,27 @@ hollow head, `link` and `asset` broken with their own heads; Mermaid labels ever
 edges and every edge along a chain. For directories as nodes, draw `graph.aggregate(depth)`.
 Mermaid refuses more than 500 edges by default.
 
+Text and Markdown say the same of a finding:
+
+```text
+src/core/log.zig:3:16: error: src/core/log.zig -> src/app/config.zig goes up a layer [layers]
+    core ships alone
+```
+
+A control character, a direction mark or a byte that is not UTF-8 in a path or name is
+written as an escape there, and Markdown puts each in a code span.
+
 JSON is `{"format": "gantry", "version": 1, "nodes", "edges", "findings"}`: each node
-`{"path"}`, each edge `{"from", "to", "kind", "count"}`, and each finding its `rule` and
-`reason` with only the fields that finding has (`edge`, `reference`, `token`, `path`,
-`dependency`, `package`, `chain`). Offsets are bytes. `version` changes only when a
+`{"path"}`, each edge `{"from", "to", "kind", "count"}` with `at` where its first import
+is known, and each finding its `rule`, `reason` and `severity` with only the fields that
+finding has (`because`, `edge`, `reference`, `token`, `path`, `dependency`, `package`,
+`chain`, `measure`, `allowance`). Offsets and columns are bytes. `version` changes only when a
 field changes meaning or goes away.
 
-SARIF lists each rule name once as a rule id and each finding as an `error` result at the
-file it is about, under `uri_prefix`. A token finding has its line. Given a reader
-(`read` is `scan`'s; pass `{}, null` for none), `sarif` reads each file a reference or token
-finding names once, for a line and a column in code points. Edge findings are about the importing file:
-an edge keeps no offset.
+SARIF lists each rule name once as a rule id, with its reason as the description, and each
+finding as a result of its severity at the file and line it is about, under `uri_prefix`.
+SARIF counts columns in code points, so they are written only given a reader (`read` is
+`scan`'s; pass `{}, null` for none), which reads each file with a finding in it once.
 
 DOT quotes escape `"` and `\`, write a newline as `\n` and other control bytes and bytes
 that are not UTF-8 as `\xNN`, so distinct paths stay distinct IDs. Mermaid nodes are numbered and labels use entity

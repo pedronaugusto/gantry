@@ -6,6 +6,7 @@
 //! refuse those; a report has to be written, so each such byte is U+FFFD.
 const graph_module = @import("../graph.zig");
 const data_module = @import("../rules/data.zig");
+const message_module = @import("message.zig");
 const std = @import("std");
 const t = @import("../types.zig");
 const Graph = graph_module.Graph;
@@ -327,7 +328,7 @@ fn writeSarif(gpa: std.mem.Allocator, w: *Writer, findings: []const Violation, p
         try w.writeAll(if (i == 0) "\n        {\"ruleId\": " else ",\n        {\"ruleId\": ");
         try string(w, f.rule);
         try w.print(", \"ruleIndex\": {d}, \"level\": \"{s}\", \"message\": {{\"text\": \"", .{ index, @tagName(f.severity) });
-        try message(w, f);
+        try message_module.write(w, f, body);
         try w.writeAll("\"}");
         const path = f.location().path;
         if (path.len == 0) {
@@ -352,108 +353,6 @@ fn writeSarif(gpa: std.mem.Allocator, w: *Writer, findings: []const Violation, p
         \\}
         \\
     );
-}
-
-fn message(w: *Writer, f: Violation) Writer.Error!void {
-    switch (f.reason) {
-        .upward, .forbidden, .sibling => if (f.chain.len > 0) {
-            for (f.chain, 0..) |p, i| {
-                if (i > 0) try w.writeAll(" -> ");
-                try body(w, p);
-            }
-            try w.writeAll(switch (f.reason) {
-                .upward => " reaches a higher layer",
-                .sibling => " reaches another group",
-                else => " is a forbidden chain",
-            });
-        } else {
-            try body(w, f.edge.?.from);
-            try w.writeAll(" -> ");
-            try body(w, f.edge.?.to);
-            try w.writeAll(switch (f.reason) {
-                .upward => " goes up a layer",
-                .sibling => " crosses into another group",
-                else => " is forbidden",
-            });
-        },
-        .entry => {
-            try body(w, f.edge.?.from);
-            try w.writeAll(" imports ");
-            try body(w, f.edge.?.to);
-            try w.writeAll(", which nothing may import");
-        },
-        .cycle => if (f.chain.len > 0) {
-            for (f.chain, 0..) |p, i| {
-                if (i > 0) try w.writeAll(" -> ");
-                try body(w, p);
-            }
-            try w.writeAll(" is a cycle");
-        } else {
-            try body(w, f.edge.?.from);
-            try w.writeAll(" -> ");
-            try body(w, f.edge.?.to);
-            try w.writeAll(" is in a cycle");
-        },
-        .reference => {
-            try body(w, f.reference.?.from);
-            try w.writeAll(" names ");
-            try body(w, f.reference.?.name);
-            if (f.reference.?.member) |m| {
-                try w.writeByte('.');
-                try body(w, m);
-            }
-        },
-        .token => {
-            try body(w, f.token.?.text);
-            try w.writeAll(" is spelled outside its owners");
-        },
-        .missing => {
-            try body(w, f.path.?);
-            try w.writeAll(" is required and missing");
-        },
-        .unlayered => {
-            try body(w, f.path.?);
-            try w.writeAll(" is in no layer");
-        },
-        .unreached => {
-            try body(w, f.path.?);
-            try w.writeAll(" is reached from no entry");
-        },
-        .unmet => {
-            try body(w, f.path.?);
-            try w.writeAll(" imports nothing the rule asks for");
-        },
-        .dependents, .dependencies => {
-            const m = f.measure.?;
-            try body(w, f.path.?);
-            try w.print("{s} {d} file{s}, {s} the limit of {d}", .{
-                if (f.reason == .dependents) " is imported by" else " imports",
-                m.count,
-                if (m.count == 1) "" else "s",
-                if (m.count < m.limit) "under" else "over",
-                m.limit,
-            });
-        },
-        .undeclared => {
-            try body(w, f.package.?);
-            try w.writeAll(" is imported and not declared in ");
-            try body(w, f.path.?);
-        },
-        .unused => {
-            try body(w, f.dependency.?.name);
-            try w.writeAll(" is declared in ");
-            try body(w, f.dependency.?.manifest);
-            try w.writeAll(" and imported by no file it governs");
-        },
-        .stale => {
-            try w.writeAll("the allowance from ");
-            try body(w, f.allowance.?.from);
-            try w.writeAll(" to ");
-            try body(w, f.allowance.?.to);
-            if (f.allowance.?.kind) |kind| try w.print(" of kind {s}", .{@tagName(kind)});
-            try w.writeAll(" exempts nothing");
-        },
-    }
 }
 
 /// A relative URI reference: every byte outside RFC 3986's unreserved set
