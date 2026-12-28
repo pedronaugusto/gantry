@@ -48,6 +48,81 @@ a call resolves to is a linter's question. A token rule's observer gets words (a
 name, keyword or number), strings and punctuation, with an `@"name"` as one word
 and an operator whole, and the unit before each, which is all one reads.
 
+## Rules and findings
+
+A rule is data the caller hands in, and a finding is one `Violation` whichever
+rule made it. It names the rule, the reason, the severity and the `because` its
+rule carries, and points at its evidence: an edge, a reference, a token, a
+declaration, a path, an allowance, a count. Where a finding lies
+(`Violation.location`) and what it says are read off that evidence in one place,
+so text, Markdown, JSON and SARIF cannot tell different stories about it.
+
+Severity is SARIF's scale: `error`, `warning`, `note`. `check` reports every
+finding and stops nothing by severity; what fails a build is the caller's word
+(`Findings.count`), and the program's is that an `error` does.
+
+**The import's line.** A scan turns each reference's offset into a line and a
+byte column while it still holds the file, from a table of the lines up to the
+last reference, and nothing is built for a file with none. An edge keeps the
+place of its first occurrence, the one with the lowest offset, so merging gives
+the same edge in any order. A caller's own edge has a place only where the
+caller gave one, and an aggregate's has none: it stands for many files.
+
+**Allowances shrink.** An allowance is matched by path patterns, takes a reason,
+and is reported (`stale`) when it exempts nothing: when no edge it matches would
+have been a finding of a rule it names or, for a rule that follows chains, lies
+on a chain the rule would have followed. Without that a fixed import leaves its
+exemption behind, and the next one like it passes unseen. There is no separate
+file of known violations. A project taking gantry up writes the edges it has not
+fixed as allowances on exact paths, or holds a rule at `warning` until it is
+met; a generated list would be a second kind of exemption with nobody's reason
+on it, and it would hide a cycle as easily as an import.
+
+**Cycles are a rule like any other.** A cycle rule names the files a cycle must
+pass through and the kinds it follows, and takes allowances. Each strongly
+connected component of what is left gives one finding, its shortest cycle: among
+those of that length the one with the lowest start, then the lowest path at each
+step. That needs one walk a file, each bounded by the best length so far; a file
+is taken out once it was tried, and what that leaves on no cycle goes with it,
+so a long ring costs one walk. `Analysis.cycles` shows its witnesses by the same
+search.
+
+**Groups by one pattern.** Features that may not import each other are one
+pattern, `src/features/*`: a file's group is the shortest leading part of its
+path the pattern matches, less the extension when that part is the file itself,
+so `cart.zig` and `cart/` are one. Written as pairs of forbidden edges the rule
+would grow with the square of the features, and miss the one added last.
+
+**Rules about a file.** That every file has a layer belongs to the layers
+(`OrderedLayers.covers`), since only they know what a layer is. What a file must
+import, and how many files may import it, are rules of their own: their findings
+are a file with nothing to point at, or with a count.
+
+**Neighbours are a graph.** `Graph.neighbours` gives the files within some steps
+of those a pattern names, as an independent graph, as `aggregate` does for
+directories. Every report then draws it with no option of its own.
+
+## The program
+
+`gantry` reads `gantry.toml`, walks the files under it and checks them. It is an
+executable of its own over the public module, in `src/main.zig` and
+`src/program/`; ensign reads its command line and strand its configuration.
+Both are lazy dependencies, asked for only when gantry is the package being
+built or when a build asks for the program by name (`program` in `build.zig`), so
+a project that uses the library fetches neither.
+
+The configuration's tables are the fields of `rules.Rules` and `Options` by the
+same names, decoded into those types, so a rule the library gains is one the
+file can say and there is one vocabulary to learn. A test holds the two
+together. TOML, because the file is written by hand in projects of any language,
+and wants comments. A mistake is named with the file, the line, and what may
+stand there: the keys and values are listed from the types themselves. An
+allowance for a rule that does not exist is a mistake in the file, not a finding.
+
+The files are what `.gitignore` leaves, less what `files.exclude` names. A file
+gantry cannot read as its language ends the run with 2 after the report: a check
+that skipped a file has not held it to anything.
+
 ## Semantic domains and public modules
 
 `Edge.count` is an aegis `ReferenceCount`; checked addition maps overflow to
