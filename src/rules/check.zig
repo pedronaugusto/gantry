@@ -16,49 +16,79 @@ const Walks = chains_module.Walks;
 const Grouping = @import("groups.zig").Grouping;
 const files_module = @import("files.zig");
 const Collector = data.Collector;
-/// Compiles every pattern `rules` names, so a pattern sweep refuses fails
-/// the check whatever the graph holds.
-fn prepare(g: *Globs, rules: Rules) sweep.CompileError!void {
-    for (rules.ordered) |r| {
-        for (r.layers) |l| for (l.patterns) |p| {
-            _ = try g.get(.path, p);
-        };
-        if (r.covers) |p| _ = try g.get(.path, p);
+/// Every pattern of a set of rules compiled, so one sweep refuses fails the check
+/// whatever the graph holds, and the pattern being compiled, for `refused`.
+const Preparation = struct {
+    globs: *Globs,
+    rule: []const u8 = "",
+    pattern: []const u8 = "",
+
+    fn one(p: *Preparation, dialect: patterns_module.Dialect, rule: []const u8, pattern: []const u8) sweep.CompileError!void {
+        p.rule = rule;
+        p.pattern = pattern;
+        _ = try p.globs.get(dialect, pattern);
     }
-    for (rules.forbidden) |r| _ = .{ try g.get(.path, r.from), try g.get(.path, r.to) };
-    for (rules.allowed) |r| _ = .{ try g.get(.path, r.from), try g.get(.path, r.to) };
-    for (rules.nothing_imports) |r| _ = try g.get(.path, r.to);
-    for (rules.references) |r| {
-        _ = .{ try g.get(.path, r.from), try g.get(.name, r.target) };
-        if (r.member) |member| _ = try g.get(.path, member);
-        for (r.except_targets) |p| _ = try g.get(.name, p);
-        for (r.except_from) |p| _ = try g.get(.path, p);
+    fn each(p: *Preparation, dialect: patterns_module.Dialect, rule: []const u8, patterns: []const []const u8) sweep.CompileError!void {
+        for (patterns) |pattern| try p.one(dialect, rule, pattern);
     }
-    for (rules.tokens) |r| {
+    fn all(p: *Preparation, rules: Rules) sweep.CompileError!void {
+        for (rules.ordered) |r| {
+            for (r.layers) |l| try p.each(.path, r.name, l.patterns);
+            if (r.covers) |pattern| try p.one(.path, r.name, pattern);
+        }
+        for (rules.forbidden) |r| try p.each(.path, r.name, &.{ r.from, r.to });
+        for (rules.allowed) |r| try p.each(.path, r.rule, &.{ r.from, r.to });
+        for (rules.nothing_imports) |r| try p.one(.path, r.name, r.to);
+        for (rules.independent) |r| try p.each(.path, r.name, r.groups);
+        for (rules.references) |r| {
+            try p.one(.path, r.name, r.from);
+            try p.one(.name, r.name, r.target);
+            if (r.member) |member| try p.one(.path, r.name, member);
+            try p.each(.name, r.name, r.except_targets);
+            try p.each(.path, r.name, r.except_from);
+        }
+        for (rules.tokens) |r| try p.token(r);
+        for (rules.reachable) |r| {
+            try p.each(.path, r.name, r.entries);
+            try p.one(.path, r.name, r.files);
+        }
+        for (rules.cycles) |r| try p.one(.path, r.name, r.files);
+        for (rules.must_import) |r| {
+            try p.one(.path, r.name, r.from);
+            try p.each(.path, r.name, r.to);
+            try p.each(.name, r.name, r.targets);
+            try p.each(.path, r.name, r.except_from);
+        }
+        for (rules.limits) |r| try p.each(.path, r.name, &.{ r.files, r.others });
+        for (rules.dependencies) |r| {
+            try p.one(.path, r.name, r.from);
+            try p.each(.token, r.name, r.ignore);
+        }
+    }
+    fn token(p: *Preparation, r: data.TokenRule) sweep.CompileError!void {
+        p.rule = r.name;
+        p.pattern = "";
         if (r.kind == .sequence) return error.InvalidPattern;
-        for (r.tokens) |p| _ = try g.get(.token, p);
-        for (r.sequences) |parts| _ = try g.sequence(parts);
-        for (r.owners) |p| _ = try g.get(.path, p);
+        try p.each(.token, r.name, r.tokens);
+        for (r.sequences) |parts| {
+            p.pattern = if (parts.len > 0) parts[0] else "";
+            _ = try p.globs.sequence(parts);
+        }
+        try p.each(.path, r.name, r.owners);
     }
-    for (rules.reachable) |r| {
-        for (r.entries) |p| _ = try g.get(.path, p);
-        _ = try g.get(.path, r.files);
-    }
-    for (rules.independent) |r| for (r.groups) |p| {
-        _ = try g.get(.path, p);
+};
+/// The first pattern of `rules` a check would refuse, in the order it compiles
+/// them, or null.
+pub fn refused(gpa: std.mem.Allocator, rules: Rules) error{OutOfMemory}!?data.Refusal {
+    var scratch: std.heap.ArenaAllocator = .init(gpa);
+    defer scratch.deinit();
+    var globs: Globs = .{ .arena = scratch.allocator() };
+    var preparation: Preparation = .{ .globs = &globs };
+    preparation.all(rules) catch |cause| switch (cause) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.InvalidPattern, error.PatternTooLong => |refusal| return .{ .rule = preparation.rule, .pattern = preparation.pattern, .cause = refusal },
     };
-    for (rules.cycles) |r| _ = try g.get(.path, r.files);
-    for (rules.must_import) |r| {
-        _ = try g.get(.path, r.from);
-        for (r.to) |p| _ = try g.get(.path, p);
-        for (r.targets) |p| _ = try g.get(.name, p);
-        for (r.except_from) |p| _ = try g.get(.path, p);
-    }
-    for (rules.limits) |r| _ = .{ try g.get(.path, r.files), try g.get(.path, r.others) };
-    for (rules.dependencies) |r| {
-        _ = try g.get(.path, r.from);
-        for (r.ignore) |p| _ = try g.get(.token, p);
-    }
+    return null;
 }
 /// Findings borrow graph storage, rule names, required-path strings and the
 /// allowances. Keep the graph and those of the caller's rules alive until findings are released.
@@ -70,7 +100,8 @@ pub fn check(comptime dependencies: type, gpa: std.mem.Allocator, g: anytype, ru
     defer scratch.deinit();
     const arena = scratch.allocator();
     var globs: Globs = .{ .arena = arena };
-    try prepare(&globs, rules);
+    var preparation: Preparation = .{ .globs = &globs };
+    try preparation.all(rules);
     const allowances: Allowances = try .init(arena, &globs, rules.allowed);
     // Adjacency is built only for a rule that follows chains.
     const walks: ?Walks = if (chained(rules)) try .init(arena, &globs, g.paths(), g.edges()) else null;

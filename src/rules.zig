@@ -1,5 +1,6 @@
 //! Public rule data and checking over an owned graph.
 const data = @import("rules/data.zig");
+const check = @import("rules/check.zig");
 const patterns = @import("rules/patterns.zig");
 /// How much a rule's findings weigh: `note`, `warning` or `error`.
 pub const Severity = data.Severity;
@@ -41,6 +42,11 @@ pub const Location = data.Location;
 pub const Findings = data.Findings;
 /// What `Graph.check` fails with.
 pub const CheckError = data.CheckError;
+/// The first pattern of some rules `Graph.check` would refuse, with its rule: what
+/// a caller that reads rules from a file says is wrong with them.
+pub const refused = check.refused;
+/// A pattern a check refuses.
+pub const Refusal = data.Refusal;
 /// Whether a path pattern matches a path.
 pub const matches = patterns.matches;
 /// Whether a token pattern matches a token's text.

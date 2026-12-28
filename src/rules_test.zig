@@ -497,3 +497,32 @@ test "covers asks a layer of every file it matches, direct and transitive" {
     }
     try std.testing.expectError(error.InvalidPattern, graph.check(a, .{ .ordered = &.{.{ .name = "layers", .layers = &.{}, .covers = "src/[" }} }));
 }
+
+test "refused names the rule and the pattern a check would refuse" {
+    const bad: []const u8 = "src/[";
+    const R = g.rules.Rules;
+    const cases = [_]R{
+        .{ .ordered = &.{.{ .name = "r", .layers = &.{.{ .name = "l", .patterns = &.{ "src/**", bad } }} }} },
+        .{ .ordered = &.{.{ .name = "r", .layers = &.{}, .covers = bad }} },
+        .{ .forbidden = &.{ .{ .name = "first" }, .{ .name = "r", .to = bad } } },
+        .{ .nothing_imports = &.{.{ .name = "r", .to = bad }} },
+        .{ .allowed = &.{.{ .rule = "r", .from = bad }} },
+        .{ .independent = &.{.{ .name = "r", .groups = &.{bad} }} },
+        .{ .references = &.{.{ .name = "r", .except_targets = &.{bad} }} },
+        .{ .tokens = &.{.{ .name = "r", .tokens = &.{"a"}, .owners = &.{bad} }} },
+        .{ .reachable = &.{.{ .name = "r", .entries = &.{bad} }} },
+        .{ .cycles = &.{.{ .name = "r", .files = bad }} },
+        .{ .must_import = &.{.{ .name = "r", .targets = &.{bad} }} },
+        .{ .limits = &.{.{ .name = "r", .others = bad }} },
+        .{ .dependencies = &.{.{ .name = "r", .from = bad }} },
+    };
+    for (cases, 0..) |rules, i| {
+        errdefer std.debug.print("case {d}\n", .{i});
+        const refusal = (try g.rules.refused(a, rules)).?;
+        try std.testing.expectEqualStrings("r", refusal.rule);
+        try eq(bad.ptr, refusal.pattern.ptr);
+        try eq(error.InvalidPattern, refusal.cause);
+    }
+    try eq(null, try g.rules.refused(a, .{ .forbidden = &.{.{ .name = "fine", .from = "src/**" }} }));
+    try std.testing.expectEqualStrings("", (try g.rules.refused(a, .{ .tokens = &.{.{ .name = "r", .kind = .sequence, .tokens = &.{} }} })).?.pattern);
+}

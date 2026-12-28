@@ -363,6 +363,16 @@ pub const Findings = struct {
         f.* = undefined;
     }
 };
+/// A pattern a check refuses.
+pub const Refusal = struct {
+    /// The rule it is of, or the rule an allowance names.
+    rule: []const u8,
+    /// The pattern, the very slice the rules hold; the first part of a code
+    /// sequence; or empty for a sequence of no parts and a token rule whose kind
+    /// is `sequence`, which no rule can have.
+    pattern: []const u8,
+    cause: error{ InvalidPattern, PatternTooLong },
+};
 /// What `check` fails with: a token rule the graph was not scanned for, a
 /// dependency rule on a graph scanned without manifests, a pattern sweep
 /// refuses (`InvalidPattern`, `PatternTooLong`), or memory.
