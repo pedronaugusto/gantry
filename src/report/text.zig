@@ -4,6 +4,7 @@
 //! Paths, names and reasons are other people's bytes. Here each control
 //! character, line separator, direction mark and byte that is not UTF-8 is written
 //! as an escape, so a finding is one line and says what it seems to.
+const aegis = @import("aegis");
 const data_module = @import("../rules/data.zig");
 const json_module = @import("json.zig");
 const message_module = @import("message.zig");
@@ -120,7 +121,13 @@ fn escaped(comptime style: Style, w: *Writer, s: []const u8) Writer.Error!void {
         const character = s[i..][0..n];
         i += n;
         if (n > 1) {
-            const point = std.unicode.utf8Decode(character) catch unreachable; // unreachable: `json.sequence` found it valid.
+            const decoded = switch (n) {
+                2 => std.unicode.utf8Decode2(character[0..2].*),
+                3 => std.unicode.utf8Decode3(character[0..3].*),
+                4 => std.unicode.utf8Decode4(character[0..4].*),
+                else => aegis.assert.never("a character is one to four bytes"),
+            };
+            const point = decoded catch aegis.assert.never("json.sequence found it valid");
             if (hidden(point)) try w.print(slash ++ "u{{{x}}}", .{point}) else try w.writeAll(character);
             continue;
         }
