@@ -72,6 +72,10 @@ pub const CycleRule = struct {
 /// `forbidden`, `nothing_imports` or `cycles`. Every other rule is about a file
 /// or a name, and says itself what it leaves out. A layer name here means
 /// OrderedLayers.name.
+///
+/// One that exempts nothing is a finding of its own (`stale`), so a list of them
+/// only shrinks: no edge it matches would have been a finding of the rule or, for
+/// a rule that follows chains, been on one the rule looks for.
 pub const Allow = struct {
     rule: []const u8,
     from: []const u8 = "**",
@@ -79,7 +83,12 @@ pub const Allow = struct {
     kind: ?t.Kind = null,
     /// Why the edge may stay.
     because: []const u8 = "",
+    /// Where the allowance is written, for a caller that knows, such as one
+    /// that read it from a file: a finding about it lies there.
+    at: ?Location = null,
 };
+/// The lists of `Rules` whose rules an allowance can name.
+pub const allowing = [_][]const u8{ "ordered", "forbidden", "nothing_imports", "cycles" };
 pub const ReferenceRule = struct {
     name: []const u8,
     from: []const u8 = "**",
@@ -200,6 +209,8 @@ pub const Violation = struct {
     path: ?[]const u8 = null,
     /// An unused declaration.
     dependency: ?*const t.Dependency = null,
+    /// An allowance that exempts nothing. It points into the caller's rules.
+    allowance: ?*const Allow = null,
     /// The package an undeclared import names, as a slice of its spelling.
     package: ?[]const u8 = null,
     /// The witness of a transitive or cycle rule, its first file to its last;
@@ -213,6 +224,7 @@ pub const Violation = struct {
         if (v.token) |k| return .{ .path = k.path, .at = .{ .offset = k.offset, .line = k.line, .column = k.column } };
         if (v.dependency) |d| return .{ .path = d.manifest };
         if (v.edge) |e| return .{ .path = e.from, .at = e.at };
+        if (v.allowance) |allow| return allow.at orelse .{ .path = "" };
         return .{ .path = v.path orelse "" };
     }
 
@@ -237,6 +249,10 @@ pub const Violation = struct {
         undeclared,
         /// A declaration no import uses.
         unused,
+        /// An allowance that exempts nothing. Its finding has the name of the
+        /// rule it is for, its own `because`, and that rule's severity: `error`
+        /// when no rule has the name.
+        stale,
     };
 };
 /// A check's findings and the chains of those that have one, owned until
@@ -247,7 +263,8 @@ pub const Findings = struct {
     /// Every chain, one block in finding order.
     chains: []const []const u8,
 
-    /// In rule order, each rule's in graph order.
+    /// In rule order, each rule's in graph order, then the stale allowances in
+    /// theirs.
     pub fn items(f: *const Findings) []const Violation {
         return f.list;
     }

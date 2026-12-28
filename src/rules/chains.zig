@@ -9,7 +9,7 @@ const patterns_module = @import("patterns.zig");
 const std = @import("std");
 const sweep = @import("sweep");
 const t = @import("../types.zig");
-const Allowances = allowances_module.Allowances;
+const Allowed = []const *allowances_module.Entry;
 const Collector = data.Collector;
 const Globs = patterns_module.Globs;
 
@@ -42,13 +42,12 @@ pub const Layering = struct {
 pub const Walks = struct {
     arena: std.mem.Allocator,
     globs: *Globs,
-    allowances: Allowances,
     paths: []const []const u8,
     edges: []const t.Edge,
     forward: walk.Adjacency,
     backward: walk.Adjacency,
 
-    pub fn init(arena: std.mem.Allocator, globs: *Globs, allowances: Allowances, paths: []const []const u8, edges: []const t.Edge) error{OutOfMemory}!Walks {
+    pub fn init(arena: std.mem.Allocator, globs: *Globs, paths: []const []const u8, edges: []const t.Edge) error{OutOfMemory}!Walks {
         var ids: std.StringHashMapUnmanaged(u32) = .empty;
         if (paths.len >= std.math.maxInt(u32)) return error.OutOfMemory;
         try ids.ensureTotalCapacity(arena, @intCast(paths.len));
@@ -59,14 +58,38 @@ pub const Walks = struct {
             v.* = ids.get(e.from).?;
             w.* = ids.get(e.to).?;
         }
-        return .{ .arena = arena, .globs = globs, .allowances = allowances, .paths = paths, .edges = edges, .forward = try .init(arena, paths.len, from, to, true), .backward = try .init(arena, paths.len, to, from, true) };
+        return .{ .arena = arena, .globs = globs, .paths = paths, .edges = edges, .forward = try .init(arena, paths.len, from, to, true), .backward = try .init(arena, paths.len, to, from, true) };
     }
-    /// Which edges a rule's chains follow: those of its kind, less its
-    /// allowances.
-    fn follow(w: *const Walks, name: []const u8, kind: ?t.Kind) error{OutOfMemory}![]const bool {
+    /// The edges a rule's chains follow: those of its kind, less those in
+    /// `allowed`.
+    fn follow(w: *const Walks, kind: ?t.Kind, allowed: Allowed) error{OutOfMemory}![]const bool {
         const result = try w.arena.alloc(bool, w.edges.len);
-        for (w.edges, result) |e, *dest| dest.* = (kind == null or kind.? == e.kind) and !w.allowances.covers(name, e);
+        for (w.edges, result) |e, *dest| dest.* = (kind == null or kind.? == e.kind) and !allowances_module.allows(allowed, e);
         return result;
+    }
+    /// Takes the allowances of each edge on a chain the rule would follow had
+    /// it none: from a file of `starts`, through files `passable` holds, to one
+    /// of `targets`.
+    fn take(w: *const Walks, allowed: Allowed, kind: ?t.Kind, starts: []const bool, passable: []const bool, targets: []const bool) error{OutOfMemory}!void {
+        if (allowed.len == 0) return;
+        const filter: walk.Filter = .{ .follow = try w.follow(kind, &.{}), .passable = passable };
+        const dist = try w.arena.alloc(u32, w.paths.len);
+        try walk.distances(w.arena, w.backward, targets, filter, dist);
+        const seen = try w.arena.dupe(bool, starts);
+        var queue: std.ArrayList(u32) = .empty;
+        for (starts, 0..) |start, v| if (start) try queue.append(w.arena, @intCast(v)); // safe: `init` refuses more paths than u32 counts.
+        var head: usize = 0;
+        while (head < queue.items.len) : (head += 1) {
+            const v = queue.items[head];
+            for (w.forward.offsets[v]..w.forward.offsets[v + 1]) |k| {
+                const next = w.forward.targets[k];
+                if (dist[next] == walk.unreached or !filter.takes(w.forward, k)) continue;
+                _ = allowances_module.take(allowed, w.edges[w.forward.label(k)]);
+                if (seen[next] or !filter.through(next)) continue;
+                seen[next] = true;
+                try queue.append(w.arena, next);
+            }
+        }
     }
     /// Whether each path matches `pattern`.
     fn marks(w: *const Walks, pattern: []const u8) sweep.CompileError![]bool {
@@ -79,10 +102,14 @@ pub const Walks = struct {
     fn report(w: *const Walks, out: *Collector, rule: anytype, reason: data.Violation.Reason, first: u32, nodes: []const u32) error{OutOfMemory}!void {
         try out.appendChain(rule, reason, .{ .edge = &w.edges[first], .path = w.paths[nodes[nodes.len - 1]] }, w.paths, nodes);
     }
-    pub fn forbidden(w: *const Walks, out: *Collector, r: data.EdgeRule) sweep.CompileError!void {
-        const filter: walk.Filter = .{ .follow = try w.follow(r.name, r.kind) };
+    pub fn forbidden(w: *const Walks, out: *Collector, allowed: Allowed, r: data.EdgeRule) sweep.CompileError!void {
+        const filter: walk.Filter = .{ .follow = try w.follow(r.kind, allowed) };
         const starts = try w.marks(r.from);
         const targets = try w.marks(r.to);
+        // A chain ends at the first target it meets.
+        const between_them = try w.arena.alloc(bool, w.paths.len);
+        for (targets, between_them) |target, *through| through.* = !target;
+        try w.take(allowed, r.kind, starts, between_them, targets);
         const dist = try w.arena.alloc(u32, w.paths.len);
         try walk.distances(w.arena, w.backward, targets, filter, dist);
         var nodes: std.ArrayList(u32) = .empty;
@@ -92,7 +119,7 @@ pub const Walks = struct {
             try w.report(out, r, .forbidden, first, nodes.items);
         };
     }
-    pub fn layers(w: *const Walks, out: *Collector, layering: *const Layering) error{OutOfMemory}!void {
+    pub fn layers(w: *const Walks, out: *Collector, allowed: Allowed, layering: *const Layering) error{OutOfMemory}!void {
         const r = layering.rule;
         const place = try w.arena.alloc(?usize, w.paths.len);
         const passable = try w.arena.alloc(bool, w.paths.len);
@@ -100,12 +127,17 @@ pub const Walks = struct {
             at.* = layering.named(path);
             through.* = at.* == null;
         }
-        const filter: walk.Filter = .{ .follow = try w.follow(r.name, null), .passable = passable };
+        const filter: walk.Filter = .{ .follow = try w.follow(null, allowed), .passable = passable };
         // Distances to each layer's files, through unlayered files alone.
         const dist = try w.arena.alloc([]u32, r.layers.len);
         const targets = try w.arena.alloc(bool, w.paths.len);
+        const below = try w.arena.alloc(bool, w.paths.len);
         for (dist, 0..) |*d, j| {
-            for (place, targets) |at, *dest| dest.* = at == j;
+            for (place, targets, below) |at, *target, *low| {
+                target.* = at == j;
+                low.* = at != null and at.? < j;
+            }
+            try w.take(allowed, null, below, passable, targets);
             d.* = try w.arena.alloc(u32, w.paths.len);
             try walk.distances(w.arena, w.backward, targets, filter, d.*);
         }
@@ -118,15 +150,35 @@ pub const Walks = struct {
     }
     /// One finding for each component of the edges the rule follows that has a
     /// cycle through one of its files: the shortest.
-    pub fn cycles(w: *const Walks, out: *Collector, r: data.CycleRule) sweep.CompileError!void {
-        const filter: walk.Filter = .{ .follow = try w.follow(r.name, r.kind) };
+    pub fn cycles(w: *const Walks, out: *Collector, allowed: Allowed, r: data.CycleRule) sweep.CompileError!void {
+        const filter: walk.Filter = .{ .follow = try w.follow(r.kind, allowed) };
         const files = try w.marks(r.files);
+        try w.takeCyclic(allowed, r.kind, files);
         const groups = try cycle_module.components(w.arena, w.forward, w.backward, filter);
         var search: cycle_module.Search = try .init(w.arena, w.forward, w.backward, filter, groups);
         var nodes: std.ArrayList(u32) = .empty;
         for (groups, 0..) |members, id| {
             if (!try search.shortest(id, members, files, &nodes)) continue;
             try w.report(out, r, .cycle, w.between(filter, nodes.items[0], nodes.items[1]), nodes.items);
+        }
+    }
+    /// Takes the allowances of each edge among files that all reach each other,
+    /// one of `files` among them, when none is allowed.
+    fn takeCyclic(w: *const Walks, allowed: Allowed, kind: ?t.Kind, files: []const bool) error{OutOfMemory}!void {
+        if (allowed.len == 0) return;
+        const filter: walk.Filter = .{ .follow = try w.follow(kind, &.{}) };
+        const group = try w.arena.alloc(usize, w.paths.len);
+        const groups = try cycle_module.components(w.arena, w.forward, w.backward, filter);
+        for (groups, 0..) |members, id| {
+            for (members) |v| group[v] = id;
+        }
+        for (groups, 0..) |members, id| {
+            for (members) |v| {
+                if (files[v]) break;
+            } else continue;
+            for (members) |v| for (w.forward.offsets[v]..w.forward.offsets[v + 1]) |k| {
+                if (group[w.forward.targets[k]] == id and filter.takes(w.forward, k)) _ = allowances_module.take(allowed, w.edges[w.forward.label(k)]);
+            };
         }
     }
     /// The first followed edge from `v` to `next`, which the walk took.

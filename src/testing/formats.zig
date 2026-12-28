@@ -380,7 +380,7 @@ pub fn json(gpa: std.mem.Allocator, text: []const u8) Error!void {
 }
 
 fn finding(value: std.json.Value, nodes: []const std.json.Value) Error!void {
-    const fields = try object(value, "a finding", &.{ "rule", "reason", "severity", "because", "edge", "reference", "token", "path", "dependency", "package", "chain" });
+    const fields = try object(value, "a finding", &.{ "rule", "reason", "severity", "because", "edge", "reference", "token", "path", "dependency", "package", "chain", "allowance" });
     _ = try string(fields, "rule");
     try tag(g.rules.Violation.Reason, fields, "reason");
     try tag(g.rules.Severity, fields, "severity");
@@ -391,6 +391,7 @@ fn finding(value: std.json.Value, nodes: []const std.json.Value) Error!void {
     if (fields.contains("path")) _ = try string(fields, "path");
     if (fields.get("dependency")) |d| try dependency(d);
     if (fields.contains("package")) _ = try string(fields, "package");
+    if (fields.get("allowance")) |value_of| try allowance(value_of);
     if (fields.get("chain")) |chain| {
         if (chain != .array) return fail(error.InvalidJson, "json: a chain is not an array", .{});
         for (chain.array.items) |step| {
@@ -398,6 +399,22 @@ fn finding(value: std.json.Value, nodes: []const std.json.Value) Error!void {
             if (!named(nodes, step.string)) return fail(error.InvalidJson, "json: a chain names '{s}', no node", .{step.string});
         }
     }
+}
+
+fn allowance(value: std.json.Value) Error!void {
+    const fields = try object(value, "an allowance", &.{ "from", "to", "kind", "path", "at" });
+    _ = try string(fields, "from");
+    _ = try string(fields, "to");
+    if (fields.contains("kind")) try tag(g.Kind, fields, "kind");
+    if (fields.contains("path")) _ = try string(fields, "path");
+    if (fields.get("at")) |place| try position(place);
+}
+
+fn position(value: std.json.Value) Error!void {
+    const at = try object(value, "a place", &.{ "offset", "line", "column" });
+    try natural(at, "offset", 0);
+    try natural(at, "line", 1);
+    try natural(at, "column", 1);
 }
 
 fn reference(value: std.json.Value) Error!void {
@@ -440,12 +457,7 @@ fn edge(value: std.json.Value, nodes: []const std.json.Value) Error!void {
     }
     try tag(g.Kind, fields, "kind");
     try natural(fields, "count", 1);
-    if (fields.get("at")) |place| {
-        const at = try object(place, "a place", &.{ "offset", "line", "column" });
-        try natural(at, "offset", 0);
-        try natural(at, "line", 1);
-        try natural(at, "column", 1);
-    }
+    if (fields.get("at")) |place| try position(place);
 }
 
 /// A node has `path`. `json` checked every node as an object with a string

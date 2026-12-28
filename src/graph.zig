@@ -89,8 +89,8 @@ pub const Graph = enum(usize) {
     pub fn analyze(g: *const Graph, gpa: std.mem.Allocator) std.mem.Allocator.Error!analysis_module.Analysis {
         return analysis_store.owner(analysis_module.Analysis, try analyze_module.analyze(store.get(g.*), gpa));
     }
-    /// Findings borrow graph storage, rule names and required-path strings.
-    /// Keep the graph and those caller strings alive until `Findings.deinit`,
+    /// Findings borrow graph storage, rule names, required-path strings and
+    /// allowances. Keep the graph and those of the caller's rules alive until `Findings.deinit`,
     /// which releases the findings and every transitive finding's chain. A
     /// token rule the graph was not scanned for is `error.UnscannedToken`,
     /// never a silent pass, and a dependency rule on a graph scanned without

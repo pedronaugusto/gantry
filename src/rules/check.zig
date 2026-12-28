@@ -45,8 +45,8 @@ fn prepare(g: *Globs, rules: Rules) sweep.CompileError!void {
         for (r.ignore) |p| _ = try g.get(.token, p);
     }
 }
-/// Findings borrow graph storage, rule names and required-path strings.
-/// Keep the graph and those caller strings alive until findings are released.
+/// Findings borrow graph storage, rule names, required-path strings and the
+/// allowances. Keep the graph and those of the caller's rules alive until findings are released.
 /// `dependencies` joins imports to manifests: `check(arena, g, rule, globs, out)`.
 pub fn check(comptime dependencies: type, gpa: std.mem.Allocator, g: anytype, rules: Rules) (sweep.CompileError || error{OutOfMemory})!data.Findings {
     var out: Collector = .{ .gpa = gpa };
@@ -58,27 +58,30 @@ pub fn check(comptime dependencies: type, gpa: std.mem.Allocator, g: anytype, ru
     try prepare(&globs, rules);
     const allowances: Allowances = try .init(arena, &globs, rules.allowed);
     // Adjacency is built only for a rule that follows chains.
-    const walks: ?Walks = if (chained(rules)) try .init(arena, &globs, allowances, g.paths(), g.edges()) else null;
+    const walks: ?Walks = if (chained(rules)) try .init(arena, &globs, g.paths(), g.edges()) else null;
     for (rules.ordered) |r| {
         var layering: Layering = try .init(arena, &globs, r);
+        const allowed = try allowances.of(arena, r.name);
         if (r.transitive) {
-            try walks.?.layers(&out, &layering);
+            try walks.?.layers(&out, allowed, &layering);
         } else for (g.edges()) |*e| {
-            if (try layering.layer(arena, e.to) > try layering.layer(arena, e.from) and !allowances.covers(r.name, e.*)) try out.append(r, .upward, .{ .edge = e });
+            if (try layering.layer(arena, e.to) > try layering.layer(arena, e.from) and !allowances_module.take(allowed, e.*)) try out.append(r, .upward, .{ .edge = e });
         }
     }
     for (rules.forbidden) |r| {
-        if (r.transitive) try walks.?.forbidden(&out, r) else try restricted(&globs, allowances, g.edges(), r, r.from, .forbidden, &out);
+        const allowed = try allowances.of(arena, r.name);
+        if (r.transitive) try walks.?.forbidden(&out, allowed, r) else try restricted(&globs, allowed, g.edges(), r, r.from, .forbidden, &out);
     }
-    for (rules.nothing_imports) |r| try restricted(&globs, allowances, g.edges(), r, "**", .entry, &out);
+    for (rules.nothing_imports) |r| try restricted(&globs, try allowances.of(arena, r.name), g.edges(), r, "**", .entry, &out);
     for (rules.references) |r| try references(gpa, &globs, g, r, &out);
     for (rules.tokens) |r| try tokens(arena, &globs, g, r, &out);
     for (rules.required) |r| for (r.paths) |path| if (!g.contains(path)) {
         try out.append(r, .missing, .{ .path = path });
     };
-    for (rules.cycles) |r| try walks.?.cycles(&out, r);
+    for (rules.cycles) |r| try walks.?.cycles(&out, try allowances.of(arena, r.name), r);
     for (rules.reachable) |r| try walks.?.unreached(&out, r);
     for (rules.dependencies) |r| try dependencies.check(arena, g, r, &globs, &out);
+    try allowances.stale(&out, rules);
     return out.finish();
 }
 /// Whether some rule follows chains.
@@ -89,11 +92,11 @@ fn chained(rules: Rules) bool {
 }
 /// Each edge of the rule's kind from a file matching `from` to one matching
 /// the rule's `to`.
-fn restricted(globs: *Globs, allowances: Allowances, edges: []const t.Edge, r: data.EdgeRule, from: []const u8, reason: data.Violation.Reason, out: *Collector) !void {
+fn restricted(globs: *Globs, allowed: []const *allowances_module.Entry, edges: []const t.Edge, r: data.EdgeRule, from: []const u8, reason: data.Violation.Reason, out: *Collector) !void {
     const sources = try globs.get(.path, from);
     const targets = try globs.get(.path, r.to);
     for (edges) |*e| {
-        if ((r.kind == null or r.kind.? == e.kind) and sources.matches(e.from) and targets.matches(e.to) and !allowances.covers(r.name, e.*)) try out.append(r, reason, .{ .edge = e });
+        if ((r.kind == null or r.kind.? == e.kind) and sources.matches(e.from) and targets.matches(e.to) and !allowances_module.take(allowed, e.*)) try out.append(r, reason, .{ .edge = e });
     }
 }
 fn tokens(arena: std.mem.Allocator, globs: *Globs, g: anytype, r: data.TokenRule, out: *Collector) !void {

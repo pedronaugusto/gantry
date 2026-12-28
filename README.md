@@ -93,8 +93,8 @@ analysis, import and path
 results retain their allocator and own their storage. Move these handles and call
 `deinit` once; their slices last until release. Analysis and aggregation results are
 independent of the original graph. `check` returns an owned `Findings` whose `items()`
-point into the graph's edges, references, tokens and declarations and borrow rule names
-and required-path strings; keep those alive until `deinit`, which also frees the chains
+point into the graph's edges, references, tokens and declarations and borrow rule names,
+required-path strings and allowances; keep those alive until `deinit`, which also frees the chains
 of transitive findings.
 
 Preprocessing copies names directly into returned references; recovery records stay in the scan workspace, and file scratch is released after each file.

@@ -88,7 +88,9 @@ test "fixture: proto packages confined packages and forbidden member access" {
     });
     defer findings_owned.deinit();
     const findings = findings_owned.items();
-    try eq(6, findings.len);
+    try eq(7, findings.len);
+    // No file of proto imports another, so nothing needs the allowance.
+    try eq(.stale, findings[6].reason);
     var members: usize = 0;
     for (findings) |v| if (std.mem.eql(u8, v.rule, "client mirror")) {
         members += 1;
@@ -396,4 +398,86 @@ test "a finding carries its rule's severity and reason, and counts by severity" 
     try eq(1, findings.count(.@"error"));
     try eq(2, findings.count(.warning));
     try eq(3, findings.count(.note));
+}
+
+fn expectReasons(want: []const g.rules.Violation.Reason, findings: []const g.rules.Violation) !void {
+    try eq(want.len, findings.len);
+    for (want, findings) |reason, finding| try eq(reason, finding.reason);
+}
+
+test "an allowance that exempts nothing is a finding, at its rule's severity and its own reason" {
+    var graph = try g.Graph.fromEdges(a, &.{ "app", "db", "ui" }, &.{ .{ .from = "app", .to = "db" }, .{ .from = "ui", .to = "app" } });
+    defer graph.deinit();
+    const allowed = [_]g.rules.Allow{
+        .{ .rule = "no db", .from = "app" }, // Takes app -> db.
+        .{ .rule = "no db", .from = "a*", .to = "db" }, // So does this one.
+        .{ .rule = "no db", .from = "ui", .because = "until the port", .at = .{ .path = "rules.toml", .at = .{ .offset = 90, .line = 7, .column = 1 } } }, // ui does not import db.
+        .{ .rule = "no db", .from = "app", .kind = .link },
+        .{ .rule = "no such rule" },
+        .{ .rule = "present" }, // A rule that takes no allowance.
+    };
+    var findings = try graph.check(a, .{
+        .forbidden = &.{ .{ .name = "no db", .to = "db", .severity = .note }, .{ .name = "no db", .from = "db", .to = "app", .severity = .warning } },
+        .required = &.{.{ .name = "present", .paths = &.{"app"}, .severity = .note }},
+        .allowed = &allowed,
+    });
+    defer findings.deinit();
+    try expectReasons(&.{ .stale, .stale, .stale, .stale }, findings.items());
+    for (findings.items(), allowed[2..]) |finding, *allow| {
+        try eq(allow, finding.allowance.?);
+        try std.testing.expectEqualStrings(allow.rule, finding.rule);
+        try std.testing.expectEqualStrings(allow.because, finding.because);
+    }
+    try eq(g.rules.Severity.warning, findings.items()[0].severity);
+    try eq(g.rules.Severity.@"error", findings.items()[2].severity);
+    try eq(g.rules.Severity.@"error", findings.items()[3].severity);
+    try std.testing.expectEqualStrings("rules.toml", findings.items()[0].location().path);
+    try eq(7, findings.items()[0].location().at.?.line);
+    try std.testing.expectEqualStrings("", findings.items()[1].location().path);
+}
+
+test "an allowance of a direct rule is used by the edges the rule would restrict, and by no other" {
+    var graph = try g.Graph.fromEdges(a, &.{ "high", "low", "side" }, &.{ .{ .from = "low", .to = "high" }, .{ .from = "high", .to = "low" } });
+    defer graph.deinit();
+    var findings = try graph.check(a, .{
+        .ordered = &.{.{ .name = "layers", .layers = &.{ .{ .name = "low", .patterns = &.{"low"} }, .{ .name = "high", .patterns = &.{"high"} } } }},
+        .nothing_imports = &.{.{ .name = "entry", .to = "high" }},
+        .allowed = &.{
+            .{ .rule = "layers", .from = "low", .to = "high" },
+            .{ .rule = "layers", .from = "high", .to = "low" }, // Down, which the layers permit.
+            .{ .rule = "entry", .to = "high" },
+            .{ .rule = "entry", .to = "low" },
+        },
+    });
+    defer findings.deinit();
+    try expectReasons(&.{ .stale, .stale }, findings.items());
+    try std.testing.expectEqualStrings("high", findings.items()[0].allowance.?.from);
+    try std.testing.expectEqualStrings("low", findings.items()[1].allowance.?.to);
+}
+
+test "an allowance of a transitive rule is used by an edge on a chain the rule would follow" {
+    // ui -> mid -> db, db -> deep, mid -> aside, aside -> nothing.
+    var graph = try g.Graph.fromEdges(a, &.{ "aside", "db", "deep", "mid", "ui" }, &.{
+        .{ .from = "ui", .to = "mid" },
+        .{ .from = "mid", .to = "db" },
+        .{ .from = "db", .to = "deep" },
+        .{ .from = "mid", .to = "aside" },
+    });
+    defer graph.deinit();
+    const chain: g.rules.EdgeRule = .{ .name = "far", .from = "ui", .to = "d*", .transitive = true };
+    // Both edges of the chain are allowed: each could stand alone, so both are used.
+    var both = try graph.check(a, .{ .forbidden = &.{chain}, .allowed = &.{ .{ .rule = "far", .from = "ui", .to = "mid" }, .{ .rule = "far", .from = "mid", .to = "db" } } });
+    defer both.deinit();
+    try eq(0, both.items().len);
+    // Past the first target and beside the chain there is nothing to exempt.
+    var beside = try graph.check(a, .{ .forbidden = &.{chain}, .allowed = &.{ .{ .rule = "far", .from = "db", .to = "deep" }, .{ .rule = "far", .from = "mid", .to = "aside" } } });
+    defer beside.deinit();
+    try expectReasons(&.{ .forbidden, .stale, .stale }, beside.items());
+
+    // The same through unlayered files: mid is in no layer.
+    const layered: g.rules.OrderedLayers = .{ .name = "layers", .transitive = true, .layers = &.{ .{ .name = "low", .patterns = &.{"ui"} }, .{ .name = "high", .patterns = &.{"db"} } } };
+    var layers = try graph.check(a, .{ .ordered = &.{layered}, .allowed = &.{ .{ .rule = "layers", .from = "mid", .to = "db" }, .{ .rule = "layers", .from = "mid", .to = "aside" } } });
+    defer layers.deinit();
+    try expectReasons(&.{.stale}, layers.items());
+    try std.testing.expectEqualStrings("aside", layers.items()[0].allowance.?.to);
 }

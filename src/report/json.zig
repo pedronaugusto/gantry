@@ -61,7 +61,7 @@ fn body(w: *Writer, s: []const u8) Writer.Error!void {
 ///      "edges": [{"from", "to", "kind", "count", "at"?}],
 ///      "findings": [{"rule", "reason", "severity", "because"?, "edge"?,
 ///                    "reference"?, "token"?, "path"?, "dependency"?,
-///                    "package"?, "chain"?}]}
+///                    "package"?, "chain"?, "allowance"?}]}
 ///
 /// Nodes and edges are in the graph's order (by path, then target and
 /// kind), findings in the order given. A finding carries only the fields
@@ -69,7 +69,8 @@ fn body(w: *Writer, s: []const u8) Writer.Error!void {
 /// "offset", "line"?, "column"?, "member"?, "resolved", "kind"}, `token` as {"path", "kind",
 /// "text", "offset", "line", "column"} (a byte column), `dependency` as
 /// {"manifest", "name", "requirement", "source", "group", "origin",
-/// "scope"}, and `chain` as paths. An edge's `at` is the first reference
+/// "scope"}, `chain` as paths, and `allowance` as {"from", "to", "kind"?,
+/// "path"?, "at"?}, its patterns and where it is written. An edge's `at` is the first reference
 /// that made it, {"offset", "line", "column"}. Offsets and columns are bytes. `version` changes
 /// only when a field changes meaning or goes away.
 pub fn json(w: *Writer, graph: *const Graph, findings: []const Violation) Writer.Error!void {
@@ -142,6 +143,7 @@ pub fn json(w: *Writer, graph: *const Graph, findings: []const Violation) Writer
             }
             try w.writeByte(']');
         }
+        if (f.allowance) |allow| try allowance(w, allow.*);
         try w.writeByte('}');
     }
     try w.writeAll(if (findings.len == 0) "]\n}\n" else "\n  ]\n}\n");
@@ -153,7 +155,25 @@ fn edge(w: *Writer, e: t.Edge) Writer.Error!void {
     try w.writeAll(", \"to\": ");
     try string(w, e.to);
     try w.print(", \"kind\": \"{s}\", \"count\": {d}", .{ @tagName(e.kind), e.count.raw() });
-    if (e.at) |at| try w.print(", \"at\": {{\"offset\": {d}, \"line\": {d}, \"column\": {d}}}", .{ at.offset, at.line, at.column });
+    if (e.at) |at| try position(w, at);
+    try w.writeByte('}');
+}
+
+fn position(w: *Writer, at: t.Position) Writer.Error!void {
+    try w.print(", \"at\": {{\"offset\": {d}, \"line\": {d}, \"column\": {d}}}", .{ at.offset, at.line, at.column });
+}
+
+fn allowance(w: *Writer, allow: data_module.Allow) Writer.Error!void {
+    try w.writeAll(", \"allowance\": {\"from\": ");
+    try string(w, allow.from);
+    try w.writeAll(", \"to\": ");
+    try string(w, allow.to);
+    if (allow.kind) |kind| try w.print(", \"kind\": \"{s}\"", .{@tagName(kind)});
+    if (allow.at) |place| {
+        try w.writeAll(", \"path\": ");
+        try string(w, place.path);
+        if (place.at) |at| try position(w, at);
+    }
     try w.writeByte('}');
 }
 
@@ -167,7 +187,8 @@ pub const SarifOptions = struct {
 /// other SARIF readers. Each rule name is a rule id, listed once in name
 /// order with its `because` as its description; each finding is a result of
 /// its severity at the file it is about, in the order given, and at its line
-/// where `Violation.location` has one. SARIF's columns are Unicode code
+/// where `Violation.location` has one: a finding about no file, a stale
+/// allowance whose place is not known, has no location. SARIF's columns are Unicode code
 /// points, which only the file's bytes give: with `read(scratch, io, context,
 /// path)` as `scan` takes it, each file a finding has an offset in is read
 /// once for them, and without a reader (`read` null, `context` `{}`) no
@@ -294,7 +315,7 @@ fn writeSarif(gpa: std.mem.Allocator, w: *Writer, findings: []const Violation, p
         \\      "columnKind": "unicodeCodePoints",
         \\      "results": [
     );
-    for (findings, positions, 0..) |f, position, i| {
+    for (findings, positions, 0..) |f, region, i| {
         const index = std.sort.lowerBound(Rule, rules, f.rule, struct {
             fn order(key: []const u8, item: Rule) std.math.Order {
                 return std.mem.order(u8, key, item.id);
@@ -304,11 +325,17 @@ fn writeSarif(gpa: std.mem.Allocator, w: *Writer, findings: []const Violation, p
         try string(w, f.rule);
         try w.print(", \"ruleIndex\": {d}, \"level\": \"{s}\", \"message\": {{\"text\": \"", .{ index, @tagName(f.severity) });
         try message(w, f);
-        try w.writeAll("\"}, \"locations\": [{\"physicalLocation\": {\"artifactLocation\": {\"uri\": \"");
-        try uri(w, options.uri_prefix);
-        try uri(w, f.location().path);
         try w.writeAll("\"}");
-        if (position) |p| {
+        const path = f.location().path;
+        if (path.len == 0) {
+            try w.writeByte('}');
+            continue;
+        }
+        try w.writeAll(", \"locations\": [{\"physicalLocation\": {\"artifactLocation\": {\"uri\": \"");
+        try uri(w, options.uri_prefix);
+        try uri(w, path);
+        try w.writeAll("\"}");
+        if (region) |p| {
             try w.print(", \"region\": {{\"startLine\": {d}", .{p.line});
             if (p.column) |c| try w.print(", \"startColumn\": {d}", .{c});
             try w.writeByte('}');
@@ -387,6 +414,14 @@ fn message(w: *Writer, f: Violation) Writer.Error!void {
             try w.writeAll(" is declared in ");
             try body(w, f.dependency.?.manifest);
             try w.writeAll(" and imported by no file it governs");
+        },
+        .stale => {
+            try w.writeAll("the allowance from ");
+            try body(w, f.allowance.?.from);
+            try w.writeAll(" to ");
+            try body(w, f.allowance.?.to);
+            if (f.allowance.?.kind) |kind| try w.print(" of kind {s}", .{@tagName(kind)});
+            try w.writeAll(" exempts nothing");
         },
     }
 }

@@ -21,16 +21,31 @@ fn walk(m: Matrix, path: *std.ArrayList(usize), left: usize) bool {
     return false;
 }
 
+/// Which files reach which, over one edge or more.
+fn closure(m: Matrix) Matrix {
+    var reach = m;
+    for (0..n) |k| for (0..n) |i| for (0..n) |j| {
+        reach[i][j] = reach[i][j] or (reach[i][k] and reach[k][j]);
+    };
+    return reach;
+}
+
+/// Whether there is an edge from `from` to `to` on a closed walk through one of
+/// `files`.
+fn cyclic(m: Matrix, from: usize, to: usize, files: [n]bool) bool {
+    const reach = closure(m);
+    if (!m[from][to] or !reach[to][from]) return false;
+    for (files, 0..) |file, i| if (file and reach[from][i] and reach[i][from]) return true;
+    return false;
+}
+
 /// What a cycle rule must find, worked out by trying every walk: for each set
 /// of files that reach each other, by its lowest, the first shortest walk.
 fn expected(m: Matrix, starts: [n]bool, buffer: *[n][n + 1]usize) []const []const usize {
     const S = struct {
         var lists: [n][]const usize = undefined;
     };
-    var reach = m;
-    for (0..n) |k| for (0..n) |i| for (0..n) |j| {
-        reach[i][j] = reach[i][j] or (reach[i][k] and reach[k][j]);
-    };
+    const reach = closure(m);
     var found: usize = 0;
     for (0..n) |low| {
         var lowest = true;
@@ -73,18 +88,20 @@ test "a cycle rule finds what trying every walk finds, in any order of the edges
         allowed[1][3] = false;
         const every: [n]bool = @splat(true);
         const even = [n]bool{ true, false, true, false, true, false };
-        const cases = [_]struct { rule: g.rules.CycleRule, matrix: Matrix, starts: [n]bool }{
+        const cases = [_]struct { rule: g.rules.CycleRule, matrix: Matrix, starts: [n]bool, allowed: []const g.rules.Allow = &.{} }{
             .{ .rule = .{ .name = "all" }, .matrix = all, .starts = every },
             .{ .rule = .{ .name = "even", .files = "[024]" }, .matrix = all, .starts = even },
-            .{ .rule = .{ .name = "allowed", .files = "[024]", .kind = .import }, .matrix = allowed, .starts = even },
+            .{ .rule = .{ .name = "allowed", .files = "[024]", .kind = .import }, .matrix = allowed, .starts = even, .allowed = &.{.{ .rule = "allowed", .from = "1", .to = "3" }} },
         };
         for (cases) |case| {
-            var findings = try graph.check(a, .{ .cycles = &.{case.rule}, .allowed = &.{.{ .rule = "allowed", .from = "1", .to = "3" }} });
+            var findings = try graph.check(a, .{ .cycles = &.{case.rule}, .allowed = case.allowed });
             defer findings.deinit();
             var buffer: [n][n + 1]usize = undefined;
             const want = expected(case.matrix, case.starts, &buffer);
-            try eq(want.len, findings.items().len);
-            for (want, findings.items()) |path, finding| {
+            const stale = case.allowed.len > 0 and !cyclic(imports, 1, 3, even);
+            try eq(want.len + @intFromBool(stale), findings.items().len);
+            if (stale) try eq(g.rules.Violation.Reason.stale, findings.items()[want.len].reason);
+            for (want, findings.items()[0..want.len]) |path, finding| {
                 try eq(g.rules.Violation.Reason.cycle, finding.reason);
                 try eq(path.len, finding.chain.len);
                 for (path, finding.chain) |node, name| try strings(nodes[node], name);

@@ -359,3 +359,24 @@ test "json and sarif give a finding its severity and its rule's reason" {
     try eq(1, std.mem.count(u8, out.written(), "\"severity\": \"note\", \"edge\""));
     try eq(1, std.mem.count(u8, out.written(), "\"severity\": \"warning\", \"because\": \"b is \\\"private\\\"\", \"edge\""));
 }
+
+test "a stale allowance is reported where it is written, and with no location where that is not known" {
+    var graph = try g.Graph.fromEdges(a, &.{"a"}, &.{});
+    defer graph.deinit();
+    var findings = try graph.check(a, .{ .forbidden = &.{.{ .name = "none" }}, .allowed = &.{
+        .{ .rule = "none", .from = "a \"b\"", .kind = .link, .at = .{ .path = "gantry.toml", .at = .{ .offset = 12, .line = 3, .column = 1 } } },
+        .{ .rule = "none", .to = "b" },
+    } });
+    defer findings.deinit();
+    var out: std.Io.Writer.Allocating = .init(a);
+    defer out.deinit();
+    try report.json(&out.writer, &graph, findings.items());
+    try formats.json(a, out.written());
+    try expect(std.mem.find(u8, out.written(), "\"allowance\": {\"from\": \"a \\\"b\\\"\", \"to\": \"**\", \"kind\": \"link\", \"path\": \"gantry.toml\", \"at\": {\"offset\": 12, \"line\": 3, \"column\": 1}}") != null);
+    out.clearRetainingCapacity();
+    try report.sarif(a, std.testing.io, &out.writer, findings.items(), {}, null, .{});
+    try formats.sarif(a, out.written(), @embedFile("sarif_schema"));
+    try expect(std.mem.find(u8, out.written(), "\"text\": \"the allowance from a \\\"b\\\" to ** of kind link exempts nothing\"}, \"locations\": [{\"physicalLocation\": {\"artifactLocation\": {\"uri\": \"gantry.toml\"}, \"region\": {\"startLine\": 3}}}]}") != null);
+    try expect(std.mem.find(u8, out.written(), "\"text\": \"the allowance from ** to b exempts nothing\"}}") != null);
+    try eq(1, std.mem.count(u8, out.written(), "\"locations\""));
+}
