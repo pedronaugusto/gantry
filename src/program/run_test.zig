@@ -3,6 +3,7 @@ const Cli = @import("cli.zig").Cli;
 const ensign = @import("ensign");
 const gantry = @import("gantry");
 const runner = @import("run.zig");
+const shakedown = @import("shakedown");
 const a = std.testing.allocator;
 const eq = std.testing.expectEqual;
 const io = std.testing.io;
@@ -231,5 +232,6 @@ fn runAll(gpa: std.mem.Allocator, dir: std.Io.Dir) !void {
 test "a run that memory runs out in ends with it and leaks nothing" {
     var project: Project = try .init(&sources);
     defer project.deinit();
-    try std.testing.checkAllAllocationFailures(a, runAll, .{project.tmp.dir});
+    var backing: shakedown.alloc.NoResize = .init(a);
+    try std.testing.checkAllAllocationFailures(backing.allocator(), runAll, .{project.tmp.dir});
 }
