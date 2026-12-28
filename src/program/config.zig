@@ -197,6 +197,11 @@ const Faults = struct {
         for (c.files.exclude) |pattern| try f.checked(pattern);
         for (c.scan.test_paths) |pattern| try f.checked(pattern);
         for (c.scan.named_modules) |module| try f.checked(module.from);
+        for (c.ordered, 0..) |rule, i| {
+            // A rule with no layers is there for `covers`, and has no other to name.
+            if (rule.default_layer < @max(rule.layers.len, 1)) continue;
+            try f.add(&.{ .{ .field = "ordered" }, .{ .index = i }, .{ .field = "default_layer" } }, "no such layer; the first is 0 and the rule has {d}", .{rule.layers.len});
+        }
         if (try rules_module.refused(f.arena, rules)) |refusal| {
             try f.at(refusal.pattern, "rule '{f}' has a pattern that is {s}", .{ shown(refusal.rule), complaint(refusal.cause) });
         }

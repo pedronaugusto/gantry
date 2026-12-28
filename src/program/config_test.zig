@@ -213,6 +213,14 @@ test "a pattern, an allowance and a table that cannot hold are named where they 
         \\gantry.toml:12:8: allowed[1].rule: no rule that takes allowances is named 'acyclc'; here stands one of 'acyclic'
         \\
     );
+    const layered = "[[ordered]]\nname = \"layers\"\nlayers = [{ name = \"core\", patterns = [\"core/**\"] }, { name = \"app\", patterns = [\"app/**\"] }]\n";
+    try expectRefused(layered ++ "default_layer = 2\n", "gantry.toml:4:17: ordered[0].default_layer: no such layer; the first is 0 and the rule has 2\n");
+    var arena: std.heap.ArenaAllocator = .init(a);
+    defer arena.deinit();
+    var errors: std.Io.Writer.Allocating = .init(a);
+    defer errors.deinit();
+    const last = try config_module.read(arena.allocator(), "gantry.toml", layered ++ "default_layer = 1\n", &errors.writer);
+    try eq(1, last.rules.ordered[0].default_layer);
     try expectRefused("[scan]\nmanifests = false\n[[dependencies]]\nname = \"d\"\n", "gantry.toml:2:13: scan.manifests: false, and the rules of `dependencies` are about manifests\n");
 }
 
