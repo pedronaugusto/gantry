@@ -1,0 +1,220 @@
+//! Rules and findings as data: what a caller hands to a check and what the
+//! check hands back.
+const std = @import("std");
+const sweep = @import("sweep");
+const t = @import("../types.zig");
+const patterns_module = @import("patterns.zig");
+
+pub const Layer = struct { name: []const u8, patterns: []const []const u8 };
+pub const OrderedLayers = struct {
+    name: []const u8,
+    layers: []const Layer,
+    /// The layer of a path no pattern names; unused when `transitive`.
+    default_layer: usize = 0,
+    /// Follow chains of any length, as import-linter's layers contract
+    /// does: a path no pattern names has no layer and chains pass through
+    /// it, and each layered file reports, for each higher layer one of its
+    /// chains reaches through unlayered files alone, the shortest such
+    /// chain. A chain through another layered file is that file's.
+    transitive: bool = false,
+};
+pub const EdgeRule = struct {
+    name: []const u8,
+    from: []const u8 = "**",
+    to: []const u8 = "**",
+    /// The edges this rule restricts, or a transitive rule follows.
+    kind: ?t.Kind = null,
+    /// In `forbidden`, restrict chains of any length: each file matching
+    /// `from` from which edges lead, through any files, to one matching
+    /// `to` reports the shortest such chain. An allowance for the rule
+    /// takes its edges out of the chains. `nothing_imports` is already
+    /// transitive: every chain into a file ends in an edge into it.
+    transitive: bool = false,
+};
+/// Files that must be reachable: every file matching `files` that no
+/// chain from an entry reaches, and that is no entry itself, reports.
+/// An orphan, with no edges at all, is unreachable unless it is an entry.
+pub const Reachable = struct {
+    name: []const u8,
+    /// Path patterns of the files the chains start from.
+    entries: []const []const u8,
+    files: []const u8 = "**",
+    /// The edges chains follow; null follows every kind.
+    kind: ?t.Kind = null,
+};
+/// An allowance exempts an edge from just the named rule. It cannot waive
+/// cycles or required paths. A layer name here means OrderedLayers.name.
+pub const Allow = struct { rule: []const u8, from: []const u8 = "**", to: []const u8 = "**", kind: ?t.Kind = null };
+pub const ReferenceRule = struct {
+    name: []const u8,
+    from: []const u8 = "**",
+    target: []const u8 = "**",
+    member: ?[]const u8 = null,
+    /// Filter raw spellings, then optionally match the normalized path relative
+    /// to the importer. This can restrict even an import of a missing file.
+    suffix: ?[]const u8 = null,
+    relative: bool = false,
+    /// false covers every import, true just those not resolved to files.
+    unresolved_only: bool = false,
+    kind: ?t.Kind = null,
+    except_targets: []const []const u8 = &.{},
+    except_from: []const []const u8 = &.{},
+};
+pub const Required = struct { name: []const u8, paths: []const []const u8 };
+/// Tokens only their owners may spell: identifiers, or the values of
+/// string literals after their escapes. Comments and character literals
+/// never match. Each of `tokens` is exact, or a pattern where `*` matches
+/// any run of bytes and `?` one byte. A scan records occurrences only for
+/// the rules passed in `Options.tokens`.
+pub const TokenRule = struct {
+    name: []const u8,
+    kind: t.Token.Kind = .identifier,
+    tokens: []const []const u8 = &.{},
+    /// Adjacent code tokens, ignoring whitespace and comments. Each element
+    /// is one token pattern (`*`, `?`); strings never stand for code.
+    sequences: []const []const []const u8 = &.{},
+    /// Path patterns, as layers use them, of the files that may spell them.
+    owners: []const []const u8 = &.{},
+
+    /// Whether one of `tokens` matches `text`.
+    pub fn names(r: TokenRule, text: []const u8) sweep.PatternError!bool {
+        for (r.tokens) |token| if (try patterns_module.matchesToken(token, text)) return true;
+        return false;
+    }
+};
+/// Imports joined to the manifests that govern them: for a source file,
+/// the manifests of its ecosystem in the nearest directory at or above it
+/// that has one (npm `package.json`, `pyproject.toml`, `Cargo.toml`,
+/// `go.mod`, `build.zig.zon`, a `.nimble`, `pom.xml` or `build.gradle`).
+pub const DependencyRule = struct {
+    name: []const u8,
+    /// The source files whose imports count, by path pattern.
+    from: []const u8 = "**",
+    /// Report an import of a package its manifests do not declare.
+    undeclared: bool = true,
+    /// Report a declaration of these scopes that no file its manifest
+    /// governs imports.
+    unused: []const t.Dependency.Scope = &.{.runtime},
+    /// Package names never reported, as token patterns (`*`, `?`):
+    /// tools run by name, plugins, a builtin a newer release added.
+    ignore: []const []const u8 = &.{},
+    /// Imports whose package has another name: `.{ .import = "yaml",
+    /// .package = "PyYAML" }`, `.{ .import = "com.google.common", .package
+    /// = "com.google.guava:guava" }`.
+    names: []const Name = &.{},
+    pub const Name = struct { import: []const u8, package: []const u8 };
+};
+pub const Rules = struct {
+    ordered: []const OrderedLayers = &.{},
+    forbidden: []const EdgeRule = &.{},
+    allowed: []const Allow = &.{},
+    /// Like forbidden with an implicit from = **.
+    nothing_imports: []const EdgeRule = &.{},
+    references: []const ReferenceRule = &.{},
+    required: []const Required = &.{},
+    reachable: []const Reachable = &.{},
+    /// Undeclared and unused dependencies; the graph must have been
+    /// scanned with manifests.
+    dependencies: []const DependencyRule = &.{},
+    /// Tokens outside their owners' files; the graph must have been scanned
+    /// with the same rules in `Options.tokens`.
+    tokens: []const TokenRule = &.{},
+    /// null permits cycles; a name enables and identifies the rule.
+    no_cycles: ?[]const u8 = null,
+};
+/// A finding. Its evidence points into the graph's own records, so a
+/// finding stays small whichever rule made it; field access reads the
+/// same through the pointers.
+pub const Violation = struct {
+    rule: []const u8,
+    reason: Reason,
+    /// The edge a direct rule restricts, or a chain's first edge.
+    edge: ?*const t.Edge = null,
+    /// A restricted reference, or an undeclared import.
+    reference: ?*const t.Reference = null,
+    /// A token outside its owners' files.
+    token: ?*const t.Token = null,
+    /// A missing required path, an unreachable file, the file a chain
+    /// ends in, or the manifest an undeclared import was looked up in.
+    path: ?[]const u8 = null,
+    /// An unused declaration.
+    dependency: ?*const t.Dependency = null,
+    /// The package an undeclared import names, as a slice of its spelling.
+    package: ?[]const u8 = null,
+    /// A transitive rule's witness, its first file to its last; empty for
+    /// every other finding. It lives as long as its `Findings`.
+    chain: []const []const u8 = &.{},
+
+    pub const Reason = enum {
+        /// An edge or chain from a layer to a higher one.
+        upward,
+        /// An edge or chain a forbidden rule names.
+        forbidden,
+        /// An edge into a file `nothing_imports` names.
+        entry,
+        /// A reference a reference rule restricts.
+        reference,
+        /// A required path the graph lacks.
+        missing,
+        /// An edge on a cycle.
+        cycle,
+        /// A token outside its owners' files.
+        token,
+        /// A file no chain from an entry reaches.
+        unreached,
+        /// An import of a package its manifests do not declare.
+        undeclared,
+        /// A declaration no import uses.
+        unused,
+    };
+};
+/// A check's findings and the chains of its transitive ones, owned until
+/// `deinit`. Move this owner; do not copy it and deinitialize it twice.
+pub const Findings = struct {
+    gpa: std.mem.Allocator,
+    list: []const Violation,
+    /// Every chain, one block in finding order.
+    chains: []const []const u8,
+
+    /// In rule order, each rule's in graph order.
+    pub fn items(f: *const Findings) []const Violation {
+        return f.list;
+    }
+    pub fn deinit(f: *Findings) void {
+        f.gpa.free(f.chains);
+        f.gpa.free(f.list);
+        f.* = undefined;
+    }
+};
+/// What `check` fails with: a token rule the graph was not scanned for, a
+/// dependency rule on a graph scanned without manifests, a pattern sweep
+/// refuses (`InvalidPattern`, `PatternTooLong`), or memory.
+pub const CheckError = error{ UnscannedToken, UnscannedManifests, InvalidPattern, PatternTooLong, OutOfMemory };
+/// Findings, appended in place to `items`, and their chains gathered
+/// into one block that `Findings` owns.
+pub const Collector = struct {
+    gpa: std.mem.Allocator,
+    items: std.ArrayList(Violation) = .empty,
+    chains: std.ArrayList([]const u8) = .empty,
+    /// Where each chain lies in `chains`, by finding.
+    spans: std.ArrayList(struct { finding: usize, start: usize, len: usize }) = .empty,
+    pub fn appendChain(f: *Collector, v: Violation, paths: []const []const u8, nodes: []const u32) !void {
+        try f.spans.append(f.gpa, .{ .finding = f.items.items.len, .start = f.chains.items.len, .len = nodes.len });
+        for (nodes) |node| try f.chains.append(f.gpa, paths[node]);
+        try f.items.append(f.gpa, v);
+    }
+    pub fn finish(f: *Collector) error{OutOfMemory}!Findings {
+        const block = try f.chains.toOwnedSlice(f.gpa);
+        errdefer f.gpa.free(block);
+        const items = try f.items.toOwnedSlice(f.gpa);
+        for (f.spans.items) |span| items[span.finding].chain = block[span.start..][0..span.len];
+        f.spans.deinit(f.gpa);
+        return .{ .gpa = f.gpa, .list = items, .chains = block };
+    }
+    pub fn deinit(f: *Collector) void {
+        f.items.deinit(f.gpa);
+        f.chains.deinit(f.gpa);
+        f.spans.deinit(f.gpa);
+        f.* = undefined;
+    }
+};

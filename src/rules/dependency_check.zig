@@ -7,7 +7,8 @@ const std = @import("std");
 const sweep = @import("sweep");
 const t = @import("../types.zig");
 const p = @import("../path.zig");
-const engine = @import("check.zig");
+const data = @import("data.zig");
+const patterns_module = @import("patterns.zig");
 const builtins = @import("../builtins.zig");
 const store = @import("../graph/Storage.zig");
 const languageOf = options_module.languageOf;
@@ -195,11 +196,11 @@ fn samePython(x: []const u8, y: []const u8) bool {
     }
 }
 fn ignored(ignore: []const *const sweep.Pattern, name: []const u8) bool {
-    return engine.anyOf(ignore, name);
+    return patterns_module.anyOf(ignore, name);
 }
 /// What an import's package is called in its manifests: a `names`
 /// entry's package, or the package itself.
-fn spelled(e: Ecosystem, rule: engine.DependencyRule, package: []const u8) ?[]const u8 {
+fn spelled(e: Ecosystem, rule: data.DependencyRule, package: []const u8) ?[]const u8 {
     for (rule.names) |entry| {
         const hit = switch (e) {
             .go => within(package, entry.import, '/'),
@@ -216,7 +217,7 @@ pub const Key = struct { Ecosystem, []const u8 };
 
 /// Undeclared imports in reference order, then unused declarations in
 /// declaration order. Findings borrow the graph and the rule.
-pub fn check(arena: std.mem.Allocator, g: anytype, rule: engine.DependencyRule, globs: *engine.Globs, out: *engine.Collector) (std.mem.Allocator.Error || sweep.CompileError)!void {
+pub fn check(arena: std.mem.Allocator, g: anytype, rule: data.DependencyRule, globs: *patterns_module.Globs, out: *data.Collector) (std.mem.Allocator.Error || sweep.CompileError)!void {
     const from = try globs.get(.path, rule.from);
     const ignore = try globs.list(.token, rule.ignore);
     const paths = g.paths();

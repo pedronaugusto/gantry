@@ -1,5 +1,5 @@
 //! A graph owns every path and slice it exposes until deinit.
-const check_module = @import("../rules/check.zig");
+const data_module = @import("../rules/data.zig");
 const build_module = @import("../lang/go/build.zig");
 const diagnostic_module = @import("../scan/diagnostic.zig");
 const path_module = @import("../path.zig");
@@ -63,7 +63,7 @@ pub fn initTracked(gpa: std.mem.Allocator, paths: []const []const u8, progress: 
 pub const Package = struct { manifest: []const u8, name: []const u8 };
 pub const ScannedToken = struct { kind: t.Token.Kind, text: []const u8 };
 /// Whether the scan recorded every token `rule` names.
-pub fn scannedFor(g: *const Storage, rule: check_module.TokenRule) bool {
+pub fn scannedFor(g: *const Storage, rule: data_module.TokenRule) bool {
     for (rule.tokens) |token| {
         for (g.scanned_tokens) |scanned| {
             if (scanned.kind == rule.kind and std.mem.eql(u8, scanned.text, token)) break;

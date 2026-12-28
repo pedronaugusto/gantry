@@ -6,7 +6,8 @@ const std = @import("std");
 const sweep = @import("sweep");
 const t = @import("types.zig");
 const Graph = graph_module.Graph;
-const engine = @import("rules/check.zig");
+const data = @import("rules/data.zig");
+const patterns_module = @import("rules/patterns.zig");
 const text = @import("report/json.zig");
 const Writer = std.Io.Writer;
 
@@ -37,11 +38,11 @@ pub const Options = struct {
     cluster: Cluster = .none,
     /// For `.layer`: a node is in the first layer one of whose patterns
     /// matches it, as `rules.matches` reads a pattern.
-    layers: []const engine.Layer = &.{},
+    layers: []const data.Layer = &.{},
     /// Findings whose nodes and edges are drawn in red: the files a
     /// finding names (that are nodes here), its edge, and the edges of
     /// every kind along its chain.
-    findings: []const engine.Violation = &.{},
+    findings: []const data.Violation = &.{},
 };
 
 /// A Graphviz digraph, left to right. Nodes are quoted paths in path
@@ -253,7 +254,7 @@ const Marks = struct {
     nodes: std.bit_set.Dynamic,
     edges: std.bit_set.Dynamic,
 
-    fn init(gpa: std.mem.Allocator, graph: *const Graph, findings: []const engine.Violation) !Marks {
+    fn init(gpa: std.mem.Allocator, graph: *const Graph, findings: []const data.Violation) !Marks {
         const paths = graph.paths();
         const edges = graph.edges();
         var nodes = try std.bit_set.Dynamic.initEmpty(gpa, paths.len);
@@ -312,10 +313,10 @@ fn position(paths: []const []const u8, p: []const u8) ?usize {
 
 /// Each path's first layer, `layers.len` for none, with every pattern
 /// compiled once. Malformed patterns return their compile errors.
-fn placeLayers(gpa: std.mem.Allocator, layers: []const engine.Layer, paths: []const []const u8, out: []usize) sweep.CompileError!void {
+fn placeLayers(gpa: std.mem.Allocator, layers: []const data.Layer, paths: []const []const u8, out: []usize) sweep.CompileError!void {
     var arena: std.heap.ArenaAllocator = .init(gpa);
     defer arena.deinit();
-    var globs: engine.Globs = .{ .arena = arena.allocator() };
+    var globs: patterns_module.Globs = .{ .arena = arena.allocator() };
     var placed: std.ArrayList(struct { at: usize, pattern: *const sweep.Pattern }) = .empty;
     for (layers, 0..) |l, i| for (l.patterns) |pattern| {
         const compiled = try globs.get(.path, pattern);

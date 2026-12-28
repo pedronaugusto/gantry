@@ -4,7 +4,7 @@ const tokens_module = @import("tokens.zig");
 const imports_module = @import("imports.zig");
 const graph_module = @import("graph.zig");
 const reader_module = @import("scan/reader.zig");
-const check_module = @import("rules/check.zig");
+const patterns_module = @import("rules/patterns.zig");
 const build_module = @import("lang/go/build.zig");
 const go_module = @import("lang/go.zig");
 const config_module = @import("lang/go/config.zig");
@@ -175,7 +175,7 @@ fn fill(gpa: std.mem.Allocator, w: std.mem.Allocator, g: *Graph, reader: anytype
         break :blk false;
     };
     // Every pattern the options name compiles once, before any file is read.
-    var globs: check_module.Globs = .{ .arena = w };
+    var globs: patterns_module.Globs = .{ .arena = w };
     var recorder: Recorder = try .init(w, a, options.tokens, &globs, g.paths.len);
     const named_from = try w.alloc(*const sweep.Pattern, options.named_modules.len);
     for (options.named_modules, named_from) |m, *from| from.* = try globs.get(.path, m.from);

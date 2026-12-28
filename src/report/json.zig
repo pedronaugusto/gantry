@@ -5,11 +5,11 @@
 //! files, and a path may hold bytes that are not UTF-8. A JSON encoder has to
 //! refuse those; a report has to be written, so each such byte is U+FFFD.
 const graph_module = @import("../graph.zig");
-const check_module = @import("../rules/check.zig");
+const data_module = @import("../rules/data.zig");
 const std = @import("std");
 const t = @import("../types.zig");
 const Graph = graph_module.Graph;
-const Violation = check_module.Violation;
+const Violation = data_module.Violation;
 const Writer = std.Io.Writer;
 const diagnostic_module = @import("../scan/diagnostic.zig");
 /// What writing a report fails with: the writer's error (`Writer.Error`),

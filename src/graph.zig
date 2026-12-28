@@ -3,6 +3,7 @@ const build_module = @import("lang/go/build.zig");
 const analysis_module = @import("analysis.zig");
 const analyze_module = @import("analysis/analyze.zig");
 const check_module = @import("rules/check.zig");
+const data_module = @import("rules/data.zig");
 const diagnostic_module = @import("scan/diagnostic.zig");
 const dependency_check_module = @import("rules/dependency_check.zig");
 const std = @import("std");
@@ -94,7 +95,7 @@ pub const Graph = enum(usize) {
     /// token rule the graph was not scanned for is `error.UnscannedToken`,
     /// never a silent pass, and a dependency rule on a graph scanned without
     /// manifests is `error.UnscannedManifests`.
-    pub fn check(g: *const Graph, gpa: std.mem.Allocator, rules: check_module.Rules) check_module.CheckError!check_module.Findings {
+    pub fn check(g: *const Graph, gpa: std.mem.Allocator, rules: data_module.Rules) data_module.CheckError!data_module.Findings {
         for (rules.tokens) |rule| if (!store.get(g.*).scannedFor(rule)) return error.UnscannedToken;
         if (rules.dependencies.len > 0 and !store.get(g.*).manifests) return error.UnscannedManifests;
         return check_module.check(dependency_check_module, gpa, g, rules);

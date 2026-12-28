@@ -1,12 +1,13 @@
 //! Token rule occurrences, taken from the token streams recovery lexes anyway.
-const check_module = @import("rules/check.zig");
+const data_module = @import("rules/data.zig");
+const patterns_module = @import("rules/patterns.zig");
 const std = @import("std");
 const sweep = @import("sweep");
 const t = @import("types.zig");
 const l = @import("lexer.zig");
 const frontend_module = @import("frontend.zig");
 const Room = @import("lang/room.zig").Room;
-const TokenRule = check_module.TokenRule;
+const TokenRule = data_module.TokenRule;
 
 /// Collects the identifiers and string values the rules name, at most once
 /// per file. With no rules every call returns at once.
@@ -29,7 +30,7 @@ pub const Recorder = struct {
 
     const Named = struct { kind: t.Token.Kind, pattern: *const sweep.Pattern };
 
-    pub fn init(w: std.mem.Allocator, strings: std.mem.Allocator, rules: []const TokenRule, globs: *check_module.Globs, files: usize) sweep.CompileError!Recorder {
+    pub fn init(w: std.mem.Allocator, strings: std.mem.Allocator, rules: []const TokenRule, globs: *patterns_module.Globs, files: usize) sweep.CompileError!Recorder {
         if (rules.len == 0) return .{};
         const done = try w.alloc(bool, files);
         @memset(done, false);

@@ -4,271 +4,42 @@ const reach_module = @import("../analysis/reach.zig");
 const std = @import("std");
 const sweep = @import("sweep");
 const t = @import("../types.zig");
-pub const Layer = struct { name: []const u8, patterns: []const []const u8 };
-pub const OrderedLayers = struct {
-    name: []const u8,
-    layers: []const Layer,
-    /// The layer of a path no pattern names; unused when `transitive`.
-    default_layer: usize = 0,
-    /// Follow chains of any length, as import-linter's layers contract
-    /// does: a path no pattern names has no layer and chains pass through
-    /// it, and each layered file reports, for each higher layer one of its
-    /// chains reaches through unlayered files alone, the shortest such
-    /// chain. A chain through another layered file is that file's.
-    transitive: bool = false,
-};
-pub const EdgeRule = struct {
-    name: []const u8,
-    from: []const u8 = "**",
-    to: []const u8 = "**",
-    /// The edges this rule restricts, or a transitive rule follows.
-    kind: ?t.Kind = null,
-    /// In `forbidden`, restrict chains of any length: each file matching
-    /// `from` from which edges lead, through any files, to one matching
-    /// `to` reports the shortest such chain. An allowance for the rule
-    /// takes its edges out of the chains. `nothing_imports` is already
-    /// transitive: every chain into a file ends in an edge into it.
-    transitive: bool = false,
-};
-/// Files that must be reachable: every file matching `files` that no
-/// chain from an entry reaches, and that is no entry itself, reports.
-/// An orphan, with no edges at all, is unreachable unless it is an entry.
-pub const Reachable = struct {
-    name: []const u8,
-    /// Path patterns of the files the chains start from.
-    entries: []const []const u8,
-    files: []const u8 = "**",
-    /// The edges chains follow; null follows every kind.
-    kind: ?t.Kind = null,
-};
-/// An allowance exempts an edge from just the named rule. It cannot waive
-/// cycles or required paths. A layer name here means OrderedLayers.name.
-pub const Allow = struct { rule: []const u8, from: []const u8 = "**", to: []const u8 = "**", kind: ?t.Kind = null };
-pub const ReferenceRule = struct {
-    name: []const u8,
-    from: []const u8 = "**",
-    target: []const u8 = "**",
-    member: ?[]const u8 = null,
-    /// Filter raw spellings, then optionally match the normalized path relative
-    /// to the importer. This can restrict even an import of a missing file.
-    suffix: ?[]const u8 = null,
-    relative: bool = false,
-    /// false covers every import, true just those not resolved to files.
-    unresolved_only: bool = false,
-    kind: ?t.Kind = null,
-    except_targets: []const []const u8 = &.{},
-    except_from: []const []const u8 = &.{},
-};
-pub const Required = struct { name: []const u8, paths: []const []const u8 };
-/// Tokens only their owners may spell: identifiers, or the values of
-/// string literals after their escapes. Comments and character literals
-/// never match. Each of `tokens` is exact, or a pattern where `*` matches
-/// any run of bytes and `?` one byte. A scan records occurrences only for
-/// the rules passed in `Options.tokens`.
-pub const TokenRule = struct {
-    name: []const u8,
-    kind: t.Token.Kind = .identifier,
-    tokens: []const []const u8 = &.{},
-    /// Adjacent code tokens, ignoring whitespace and comments. Each element
-    /// is one token pattern (`*`, `?`); strings never stand for code.
-    sequences: []const []const []const u8 = &.{},
-    /// Path patterns, as layers use them, of the files that may spell them.
-    owners: []const []const u8 = &.{},
-
-    /// Whether one of `tokens` matches `text`.
-    pub fn names(r: TokenRule, text: []const u8) sweep.PatternError!bool {
-        for (r.tokens) |token| if (try matchesToken(token, text)) return true;
-        return false;
-    }
-};
-/// Imports joined to the manifests that govern them: for a source file,
-/// the manifests of its ecosystem in the nearest directory at or above it
-/// that has one (npm `package.json`, `pyproject.toml`, `Cargo.toml`,
-/// `go.mod`, `build.zig.zon`, a `.nimble`, `pom.xml` or `build.gradle`).
-pub const DependencyRule = struct {
-    name: []const u8,
-    /// The source files whose imports count, by path pattern.
-    from: []const u8 = "**",
-    /// Report an import of a package its manifests do not declare.
-    undeclared: bool = true,
-    /// Report a declaration of these scopes that no file its manifest
-    /// governs imports.
-    unused: []const t.Dependency.Scope = &.{.runtime},
-    /// Package names never reported, as token patterns (`*`, `?`):
-    /// tools run by name, plugins, a builtin a newer release added.
-    ignore: []const []const u8 = &.{},
-    /// Imports whose package has another name: `.{ .import = "yaml",
-    /// .package = "PyYAML" }`, `.{ .import = "com.google.common", .package
-    /// = "com.google.guava:guava" }`.
-    names: []const Name = &.{},
-    pub const Name = struct { import: []const u8, package: []const u8 };
-};
-pub const Rules = struct {
-    ordered: []const OrderedLayers = &.{},
-    forbidden: []const EdgeRule = &.{},
-    allowed: []const Allow = &.{},
-    /// Like forbidden with an implicit from = **.
-    nothing_imports: []const EdgeRule = &.{},
-    references: []const ReferenceRule = &.{},
-    required: []const Required = &.{},
-    reachable: []const Reachable = &.{},
-    /// Undeclared and unused dependencies; the graph must have been
-    /// scanned with manifests.
-    dependencies: []const DependencyRule = &.{},
-    /// Tokens outside their owners' files; the graph must have been scanned
-    /// with the same rules in `Options.tokens`.
-    tokens: []const TokenRule = &.{},
-    /// null permits cycles; a name enables and identifies the rule.
-    no_cycles: ?[]const u8 = null,
-};
-/// A finding. Its evidence points into the graph's own records, so a
-/// finding stays small whichever rule made it; field access reads the
-/// same through the pointers.
-pub const Violation = struct {
-    rule: []const u8,
-    reason: Reason,
-    /// The edge a direct rule restricts, or a chain's first edge.
-    edge: ?*const t.Edge = null,
-    /// A restricted reference, or an undeclared import.
-    reference: ?*const t.Reference = null,
-    /// A token outside its owners' files.
-    token: ?*const t.Token = null,
-    /// A missing required path, an unreachable file, the file a chain
-    /// ends in, or the manifest an undeclared import was looked up in.
-    path: ?[]const u8 = null,
-    /// An unused declaration.
-    dependency: ?*const t.Dependency = null,
-    /// The package an undeclared import names, as a slice of its spelling.
-    package: ?[]const u8 = null,
-    /// A transitive rule's witness, its first file to its last; empty for
-    /// every other finding. It lives as long as its `Findings`.
-    chain: []const []const u8 = &.{},
-
-    pub const Reason = enum {
-        /// An edge or chain from a layer to a higher one.
-        upward,
-        /// An edge or chain a forbidden rule names.
-        forbidden,
-        /// An edge into a file `nothing_imports` names.
-        entry,
-        /// A reference a reference rule restricts.
-        reference,
-        /// A required path the graph lacks.
-        missing,
-        /// An edge on a cycle.
-        cycle,
-        /// A token outside its owners' files.
-        token,
-        /// A file no chain from an entry reaches.
-        unreached,
-        /// An import of a package its manifests do not declare.
-        undeclared,
-        /// A declaration no import uses.
-        unused,
+const data = @import("data.zig");
+const patterns_module = @import("patterns.zig");
+const Globs = patterns_module.Globs;
+const anyOf = patterns_module.anyOf;
+const Rules = data.Rules;
+const Allow = data.Allow;
+const Collector = data.Collector;
+/// Compiles every pattern `rules` names, so a pattern sweep refuses fails
+/// the check whatever the graph holds.
+fn prepare(g: *Globs, rules: Rules) sweep.CompileError!void {
+    for (rules.ordered) |r| for (r.layers) |l| for (l.patterns) |p| {
+        _ = try g.get(.path, p);
     };
-};
-/// A check's findings and the chains of its transitive ones, owned until
-/// `deinit`. Move this owner; do not copy it and deinitialize it twice.
-pub const Findings = struct {
-    gpa: std.mem.Allocator,
-    list: []const Violation,
-    /// Every chain, one block in finding order.
-    chains: []const []const u8,
-
-    /// In rule order, each rule's in graph order.
-    pub fn items(f: *const Findings) []const Violation {
-        return f.list;
+    for (rules.forbidden) |r| _ = .{ try g.get(.path, r.from), try g.get(.path, r.to) };
+    for (rules.allowed) |r| _ = .{ try g.get(.path, r.from), try g.get(.path, r.to) };
+    for (rules.nothing_imports) |r| _ = try g.get(.path, r.to);
+    for (rules.references) |r| {
+        _ = .{ try g.get(.path, r.from), try g.get(.name, r.target) };
+        if (r.member) |member| _ = try g.get(.path, member);
+        for (r.except_targets) |p| _ = try g.get(.name, p);
+        for (r.except_from) |p| _ = try g.get(.path, p);
     }
-    pub fn deinit(f: *Findings) void {
-        f.gpa.free(f.chains);
-        f.gpa.free(f.list);
-        f.* = undefined;
+    for (rules.tokens) |r| {
+        if (r.kind == .sequence) return error.InvalidPattern;
+        for (r.tokens) |p| _ = try g.get(.token, p);
+        for (r.sequences) |parts| _ = try g.sequence(parts);
+        for (r.owners) |p| _ = try g.get(.path, p);
     }
-};
-/// What `check` fails with: a token rule the graph was not scanned for, a
-/// dependency rule on a graph scanned without manifests, a pattern sweep
-/// refuses (`InvalidPattern`, `PatternTooLong`), or memory.
-pub const CheckError = error{ UnscannedToken, UnscannedManifests, InvalidPattern, PatternTooLong, OutOfMemory };
-/// The dialects a rule's patterns are read in.
-pub const Dialect = enum {
-    /// A path rule's pattern, as `matches` reads it.
-    path,
-    /// A raw import name, matched in full.
-    name,
-    /// A token rule's text, as `matchesToken` reads it.
-    token,
-};
-pub fn patternOptions(dialect: Dialect) sweep.Options {
-    return switch (dialect) {
-        .path, .name => full_options,
-        .token => token_options,
-    };
-}
-/// Every pattern one check or scan reads, each compiled once by its text and
-/// dialect. The patterns live in `arena`, each at an address of its own that
-/// later patterns never move.
-pub const Globs = struct {
-    arena: std.mem.Allocator,
-    compiled: [3]std.StringHashMapUnmanaged(*const sweep.Pattern) = @splat(.empty),
-
-    pub fn get(g: *Globs, dialect: Dialect, text: []const u8) sweep.CompileError!*const sweep.Pattern {
-        const entry = try g.compiled[@backingInt(dialect)].getOrPut(g.arena, text);
-        if (entry.found_existing) return entry.value_ptr.*;
-        errdefer _ = g.compiled[@backingInt(dialect)].remove(text);
-        const pattern = try g.arena.create(sweep.Pattern);
-        pattern.* = try .compile(g.arena, text, patternOptions(dialect));
-        entry.key_ptr.* = try g.arena.dupe(u8, text);
-        entry.value_ptr.* = pattern;
-        return pattern;
+    for (rules.reachable) |r| {
+        for (r.entries) |p| _ = try g.get(.path, p);
+        _ = try g.get(.path, r.files);
     }
-    /// Compiles every pattern `rules` names, so a pattern sweep refuses fails
-    /// the check whatever the graph holds.
-    fn prepare(g: *Globs, rules: Rules) sweep.CompileError!void {
-        for (rules.ordered) |r| for (r.layers) |l| for (l.patterns) |p| {
-            _ = try g.get(.path, p);
-        };
-        for (rules.forbidden) |r| _ = .{ try g.get(.path, r.from), try g.get(.path, r.to) };
-        for (rules.allowed) |r| _ = .{ try g.get(.path, r.from), try g.get(.path, r.to) };
-        for (rules.nothing_imports) |r| _ = try g.get(.path, r.to);
-        for (rules.references) |r| {
-            _ = .{ try g.get(.path, r.from), try g.get(.name, r.target) };
-            if (r.member) |member| _ = try g.get(.path, member);
-            for (r.except_targets) |p| _ = try g.get(.name, p);
-            for (r.except_from) |p| _ = try g.get(.path, p);
-        }
-        for (rules.tokens) |r| {
-            if (r.kind == .sequence) return error.InvalidPattern;
-            for (r.tokens) |p| _ = try g.get(.token, p);
-            for (r.sequences) |parts| _ = try g.sequence(parts);
-            for (r.owners) |p| _ = try g.get(.path, p);
-        }
-        for (rules.reachable) |r| {
-            for (r.entries) |p| _ = try g.get(.path, p);
-            _ = try g.get(.path, r.files);
-        }
-        for (rules.dependencies) |r| {
-            _ = try g.get(.path, r.from);
-            for (r.ignore) |p| _ = try g.get(.token, p);
-        }
+    for (rules.dependencies) |r| {
+        _ = try g.get(.path, r.from);
+        for (r.ignore) |p| _ = try g.get(.token, p);
     }
-    /// Compiles one code sequence. Empty sequences or slots, and whitespace
-    /// inside a slot, are invalid: a slot names exactly one code token.
-    pub fn sequence(g: *Globs, parts: []const []const u8) sweep.CompileError![]const *const sweep.Pattern {
-        if (parts.len == 0) return error.InvalidPattern;
-        for (parts) |part| if (part.len == 0 or std.mem.findAny(u8, part, " \t\r\n") != null) return error.InvalidPattern;
-        return g.list(.token, parts);
-    }
-    /// `patterns`, each compiled, for a loop that matches them many times.
-    pub fn list(g: *Globs, dialect: Dialect, patterns: []const []const u8) sweep.CompileError![]const *const sweep.Pattern {
-        const out = try g.arena.alloc(*const sweep.Pattern, patterns.len);
-        for (patterns, out) |p, *compiled| compiled.* = try g.get(dialect, p);
-        return out;
-    }
-};
-/// Whether some pattern of `patterns` matches `text`.
-pub fn anyOf(patterns: []const *const sweep.Pattern, text: []const u8) bool {
-    for (patterns) |p| if (p.matches(text)) return true;
-    return false;
 }
 /// An allowance with its patterns compiled.
 const Allowance = struct { rule: Allow, from: *const sweep.Pattern, to: *const sweep.Pattern };
@@ -280,7 +51,7 @@ const Context = struct {
     allowances: []const Allowance,
 
     fn init(arena: std.mem.Allocator, rules: Rules, globs: *Globs) !Context {
-        try globs.prepare(rules);
+        try prepare(globs, rules);
         const allowances = try arena.alloc(Allowance, rules.allowed.len);
         for (rules.allowed, allowances) |r, *a| a.* = .{ .rule = r, .from = try globs.get(.path, r.from), .to = try globs.get(.path, r.to) };
         return .{ .rules = rules, .globs = globs, .allowances = allowances };
@@ -292,13 +63,13 @@ const Context = struct {
 };
 /// An ordered rule's patterns in order, compiled, each with its layer.
 const Layering = struct {
-    rule: OrderedLayers,
+    rule: data.OrderedLayers,
     patterns: []const Placed,
     /// The layer each path has, as edges ask for it.
     places: std.StringHashMapUnmanaged(usize) = .empty,
     const Placed = struct { at: usize, pattern: *const sweep.Pattern };
 
-    fn init(arena: std.mem.Allocator, globs: *Globs, rule: OrderedLayers) !Layering {
+    fn init(arena: std.mem.Allocator, globs: *Globs, rule: data.OrderedLayers) !Layering {
         var patterns: std.ArrayList(Placed) = .empty;
         for (rule.layers, 0..) |item, i| for (item.patterns) |p| try patterns.append(arena, .{ .at = i, .pattern = try globs.get(.path, p) });
         return .{ .rule = rule, .patterns = patterns.items };
@@ -317,7 +88,7 @@ const Layering = struct {
 /// Findings borrow graph storage, rule names and required-path strings.
 /// Keep the graph and those caller strings alive until findings are released.
 /// `dependencies` joins imports to manifests: `check(arena, g, rule, globs, out)`.
-pub fn check(comptime dependencies: type, gpa: std.mem.Allocator, g: anytype, rules: Rules) (sweep.CompileError || error{OutOfMemory})!Findings {
+pub fn check(comptime dependencies: type, gpa: std.mem.Allocator, g: anytype, rules: Rules) (sweep.CompileError || error{OutOfMemory})!data.Findings {
     var out: Collector = .{ .gpa = gpa };
     errdefer out.deinit();
     var scratch: std.heap.ArenaAllocator = .init(gpa);
@@ -393,7 +164,7 @@ pub fn check(comptime dependencies: type, gpa: std.mem.Allocator, g: anytype, ru
     for (rules.dependencies) |r| try dependencies.check(arena, g, r, &globs, &out);
     return out.finish();
 }
-fn references(gpa: std.mem.Allocator, globs: *Globs, g: anytype, r: ReferenceRule, out: *Collector) !void {
+fn references(gpa: std.mem.Allocator, globs: *Globs, g: anytype, r: data.ReferenceRule, out: *Collector) !void {
     const from = try globs.get(.path, r.from);
     const target = try globs.get(.name, r.target);
     const except_targets = try globs.list(.name, r.except_targets);
@@ -421,34 +192,6 @@ fn references(gpa: std.mem.Allocator, globs: *Globs, g: anytype, r: ReferenceRul
         try out.items.append(out.gpa, .{ .rule = r.name, .reason = .reference, .reference = ref });
     }
 }
-/// Findings, appended in place to `items`, and their chains gathered
-/// into one block that `Findings` owns.
-pub const Collector = struct {
-    gpa: std.mem.Allocator,
-    items: std.ArrayList(Violation) = .empty,
-    chains: std.ArrayList([]const u8) = .empty,
-    /// Where each chain lies in `chains`, by finding.
-    spans: std.ArrayList(struct { finding: usize, start: usize, len: usize }) = .empty,
-    fn appendChain(f: *Collector, v: Violation, paths: []const []const u8, nodes: []const u32) !void {
-        try f.spans.append(f.gpa, .{ .finding = f.items.items.len, .start = f.chains.items.len, .len = nodes.len });
-        for (nodes) |node| try f.chains.append(f.gpa, paths[node]);
-        try f.items.append(f.gpa, v);
-    }
-    fn finish(f: *Collector) error{OutOfMemory}!Findings {
-        const block = try f.chains.toOwnedSlice(f.gpa);
-        errdefer f.gpa.free(block);
-        const items = try f.items.toOwnedSlice(f.gpa);
-        for (f.spans.items) |span| items[span.finding].chain = block[span.start..][0..span.len];
-        f.spans.deinit(f.gpa);
-        return .{ .gpa = f.gpa, .list = items, .chains = block };
-    }
-    fn deinit(f: *Collector) void {
-        f.items.deinit(f.gpa);
-        f.chains.deinit(f.gpa);
-        f.spans.deinit(f.gpa);
-        f.* = undefined;
-    }
-};
 /// The graph as adjacency arrays labelled by edge index, for the rules
 /// that follow chains. Lives in the check's scratch.
 const Walks = struct {
@@ -476,7 +219,7 @@ const Walks = struct {
         for (edges, result) |e, *dest| dest.* = (kind == null or kind.? == e.kind) and !c.allowed(name, e);
         return result;
     }
-    fn forbidden(w: Walks, out: *Collector, edges: []const t.Edge, c: Context, r: EdgeRule) !void {
+    fn forbidden(w: Walks, out: *Collector, edges: []const t.Edge, c: Context, r: data.EdgeRule) !void {
         const filter: walk.Filter = .{ .follow = try w.follow(edges, c, r.name, r.kind) };
         const from = try c.globs.get(.path, r.from);
         const to = try c.globs.get(.path, r.to);
@@ -516,7 +259,7 @@ const Walks = struct {
             try out.appendChain(.{ .rule = r.name, .reason = .upward, .edge = &edges[first], .path = w.paths[nodes.items[nodes.items.len - 1]] }, w.paths, nodes.items);
         };
     }
-    fn unreached(w: Walks, out: *Collector, edges: []const t.Edge, c: Context, r: Reachable) !void {
+    fn unreached(w: Walks, out: *Collector, edges: []const t.Edge, c: Context, r: data.Reachable) !void {
         const files = try c.globs.get(.path, r.files);
         const marks = try w.arena.alloc(bool, w.paths.len);
         @memset(marks, false);
@@ -539,30 +282,8 @@ const Walks = struct {
         for (w.paths, marks) |path, mark| if (!mark and files.matches(path)) try out.items.append(out.gpa, .{ .rule = r.name, .reason = .unreached, .path = path });
     }
 };
-/// A path rule's pattern, in git's dialect: `*`, `?` and brackets stay
-/// within a component, `**` standing as a whole component spans zero or
-/// more of them, and `\` escapes. It is matched against the whole path from
-/// the graph's root, so `build.zig` names that file of the root alone and
-/// `**/build.zig` one at any depth. Byte and case exact on every platform.
-/// A pattern sweep refuses returns its compile error.
-pub fn matches(pattern: []const u8, path: []const u8) sweep.PatternError!bool {
-    return sweep.match(pattern, path, full_options);
-}
-const full_options: sweep.Options = .{};
-/// A token rule's text: `*` matches any run of bytes, including `/`, and
-/// `?` one byte; every other byte matches itself.
-pub fn matchesToken(pattern: []const u8, text: []const u8) sweep.PatternError!bool {
-    return sweep.match(pattern, text, token_options);
-}
-const token_options: sweep.Options = .{ .syntax = .{ .separator = null, .escape = false, .brackets = .none } };
-
 fn sequenceMatches(patterns: []const *const sweep.Pattern, parts: []const []const u8) bool {
     if (patterns.len != parts.len) return false;
     for (patterns, parts) |pattern, part| if (!pattern.matches(part)) return false;
     return true;
-}
-
-/// Whether a path pattern is one literal path, rather than a glob.
-pub fn literal(pattern: []const u8) bool {
-    return sweep.literalPrefix(pattern, full_options.syntax) == pattern.len;
 }

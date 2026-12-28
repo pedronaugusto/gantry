@@ -1,6 +1,6 @@
 //! Scan inputs and language selection, below scanning and the public facade.
 const build_module = @import("../lang/go/build.zig");
-const check_module = @import("../rules/check.zig");
+const data_module = @import("../rules/data.zig");
 const diagnostic_module = @import("diagnostic.zig");
 const std = @import("std");
 const t = @import("../types.zig");
@@ -36,7 +36,7 @@ pub const Options = struct {
     /// Record the identifiers and string values these rules name, from
     /// source files in a supported language, for `graph.tokens()` and the
     /// same rules in `rules.Rules.tokens`. Only `kind` and `token` are read.
-    tokens: []const check_module.TokenRule = &.{},
+    tokens: []const data_module.TokenRule = &.{},
     /// Modules that read their language in place of gantry's own reader. None
     /// is needed: gantry reads every `Language` itself.
     frontends: []const frontend_module.Frontend = &.{},
