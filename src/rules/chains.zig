@@ -63,7 +63,7 @@ pub const Walks = struct {
     }
     /// The edges a rule's chains follow: those of its kind, less those in
     /// `allowed`.
-    fn follow(w: *const Walks, kind: ?t.Kind, allowed: Allowed) error{OutOfMemory}![]const bool {
+    pub fn follow(w: *const Walks, kind: ?t.Kind, allowed: Allowed) error{OutOfMemory}![]const bool {
         const result = try w.arena.alloc(bool, w.edges.len);
         for (w.edges, result) |e, *dest| dest.* = (kind == null or kind.? == e.kind) and !allowances_module.allows(allowed, e);
         return result;

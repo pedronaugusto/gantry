@@ -380,7 +380,7 @@ pub fn json(gpa: std.mem.Allocator, text: []const u8) Error!void {
 }
 
 fn finding(value: std.json.Value, nodes: []const std.json.Value) Error!void {
-    const fields = try object(value, "a finding", &.{ "rule", "reason", "severity", "because", "edge", "reference", "token", "path", "dependency", "package", "chain", "allowance" });
+    const fields = try object(value, "a finding", &.{ "rule", "reason", "severity", "because", "edge", "reference", "token", "path", "dependency", "package", "chain", "measure", "allowance" });
     _ = try string(fields, "rule");
     try tag(g.rules.Violation.Reason, fields, "reason");
     try tag(g.rules.Severity, fields, "severity");
@@ -391,6 +391,11 @@ fn finding(value: std.json.Value, nodes: []const std.json.Value) Error!void {
     if (fields.contains("path")) _ = try string(fields, "path");
     if (fields.get("dependency")) |d| try dependency(d);
     if (fields.contains("package")) _ = try string(fields, "package");
+    if (fields.get("measure")) |value_of| {
+        const measure = try object(value_of, "a measure", &.{ "count", "limit" });
+        try natural(measure, "count", 0);
+        try natural(measure, "limit", 0);
+    }
     if (fields.get("allowance")) |value_of| try allowance(value_of);
     if (fields.get("chain")) |chain| {
         if (chain != .array) return fail(error.InvalidJson, "json: a chain is not an array", .{});

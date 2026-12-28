@@ -29,6 +29,7 @@ const build_test_module = @import("testing/build_test.zig");
 const frontends_test_module = @import("testing/frontends_test.zig");
 const cycles_test_module = @import("cycles_test.zig");
 const groups_test_module = @import("groups_test.zig");
+const file_rules_test_module = @import("file_rules_test.zig");
 const lines_test_module = @import("lines_test.zig");
 const std = @import("std");
 const g = @import("gantry.zig");
@@ -77,6 +78,7 @@ test {
     _ = properties_test_module;
     _ = memory_test_module;
     _ = lines_test_module;
+    _ = file_rules_test_module;
     _ = groups_test_module;
     _ = cycles_test_module;
 }

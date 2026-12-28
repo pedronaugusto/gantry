@@ -14,6 +14,7 @@ const Allowances = allowances_module.Allowances;
 const Layering = chains_module.Layering;
 const Walks = chains_module.Walks;
 const Grouping = @import("groups.zig").Grouping;
+const files_module = @import("files.zig");
 const Collector = data.Collector;
 /// Compiles every pattern `rules` names, so a pattern sweep refuses fails
 /// the check whatever the graph holds.
@@ -47,6 +48,13 @@ fn prepare(g: *Globs, rules: Rules) sweep.CompileError!void {
         _ = try g.get(.path, p);
     };
     for (rules.cycles) |r| _ = try g.get(.path, r.files);
+    for (rules.must_import) |r| {
+        _ = try g.get(.path, r.from);
+        for (r.to) |p| _ = try g.get(.path, p);
+        for (r.targets) |p| _ = try g.get(.name, p);
+        for (r.except_from) |p| _ = try g.get(.path, p);
+    }
+    for (rules.limits) |r| _ = .{ try g.get(.path, r.files), try g.get(.path, r.others) };
     for (rules.dependencies) |r| {
         _ = try g.get(.path, r.from);
         for (r.ignore) |p| _ = try g.get(.token, p);
@@ -103,6 +111,8 @@ pub fn check(comptime dependencies: type, gpa: std.mem.Allocator, g: anytype, ru
     };
     for (rules.cycles) |r| try walks.?.cycles(&out, try allowances.of(arena, r.name), r);
     for (rules.reachable) |r| try walks.?.unreached(&out, r);
+    for (rules.must_import) |r| try files_module.mustImport(arena, &globs, g, walks, r, &out);
+    for (rules.limits) |r| try files_module.limit(arena, &globs, g, r, &out);
     for (rules.dependencies) |r| try dependencies.check(arena, g, r, &globs, &out);
     try allowances.stale(&out, rules);
     return out.finish();
@@ -112,6 +122,7 @@ fn chained(rules: Rules) bool {
     for (rules.ordered) |r| if (r.transitive) return true;
     for (rules.forbidden) |r| if (r.transitive) return true;
     for (rules.independent) |r| if (r.transitive) return true;
+    for (rules.must_import) |r| if (r.transitive) return true;
     return rules.cycles.len > 0 or rules.reachable.len > 0;
 }
 /// Each edge of the rule's kind from a file matching `from` to one matching

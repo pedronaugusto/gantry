@@ -13,6 +13,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `rules.Violation.Reason` has a new value, `rules.Violation.Reason.stale`, for such an allowance: a switch over every reason needs its prong.
 - `rules.Violation.Reason` has a new value, `rules.Violation.Reason.sibling`, for an import from one group to another.
 - `rules.Violation.Reason` has a new value, `rules.Violation.Reason.unlayered`, for a file without a layer it must have.
+- `rules.Violation.Reason` has three new values for those: `rules.Violation.Reason.unmet`, `rules.Violation.Reason.dependents` and `rules.Violation.Reason.dependencies`.
 
 ### Added
 
@@ -24,6 +25,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `rules.Violation.allowance`, the allowance a `stale` finding is about, and `rules.Allow.at`, where it is written, for a caller that read it from a file. `report.json` writes the allowance; `report.sarif` gives a finding about no file no location.
 - `rules.Independent` in `Rules.independent`: files grouped by one pattern, such as `src/features/*`, may not import another group's, directly or, with `transitive`, through files of no group.
 - `rules.OrderedLayers.covers`: the files that must have a layer. Each it matches that no layer names is a finding.
+- `rules.MustImport` in `Rules.must_import`: files that must import a file of `to` or name one of `targets`, directly or by a chain.
+- `rules.Limit` in `Rules.limits`: the least and most files that may import a file, and the most it may import. `rules.Violation.measure` has the count and the limit it is outside of.
 
 ### Changed
 

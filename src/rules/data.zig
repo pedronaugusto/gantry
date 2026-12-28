@@ -57,6 +57,45 @@ pub const Reachable = struct {
     because: []const u8 = "",
     severity: Severity = .@"error",
 };
+/// Every file `from` matches must import a file `to` matches or name one of
+/// `targets`: every command its registry, every test the test support. A file
+/// `to` matches is asked nothing.
+pub const MustImport = struct {
+    name: []const u8,
+    from: []const u8 = "**",
+    /// Path patterns of the files that will do.
+    to: []const []const u8 = &.{},
+    /// Raw import names that will do, as `ReferenceRule.target`: a package or
+    /// module the graph holds no file of.
+    targets: []const []const u8 = &.{},
+    /// The edges and imports that count; null counts every kind.
+    kind: ?t.Kind = null,
+    /// Let a chain of any length do, to a file `to` matches or one that names
+    /// a target.
+    transitive: bool = false,
+    /// Path patterns of files left out of the rule.
+    except_from: []const []const u8 = &.{},
+    /// Why the rule is there, for whoever meets its finding.
+    because: []const u8 = "",
+    severity: Severity = .@"error",
+};
+/// How many distinct files each file `files` matches may import, or be imported
+/// by, counting the `others` alone and never the file itself.
+pub const Limit = struct {
+    name: []const u8,
+    files: []const u8 = "**",
+    others: []const u8 = "**",
+    /// The edges counted; null counts every kind.
+    kind: ?t.Kind = null,
+    /// The least files that import it: 2 for what is only there to be shared.
+    min_dependents: usize = 0,
+    /// The most files that import it, and the most it imports; null for no limit.
+    max_dependents: ?usize = null,
+    max_dependencies: ?usize = null,
+    /// Why the rule is there, for whoever meets its finding.
+    because: []const u8 = "",
+    severity: Severity = .@"error",
+};
 /// Files of one group may not import files of another. A file's group is the
 /// shortest leading part of its path a pattern of `groups` matches; where that is
 /// the file itself its extension is left out, so with `src/features/*` the file
@@ -198,6 +237,10 @@ pub const Rules = struct {
     references: []const ReferenceRule = &.{},
     required: []const Required = &.{},
     reachable: []const Reachable = &.{},
+    /// Files that must import something.
+    must_import: []const MustImport = &.{},
+    /// How many files a file may import, or be imported by.
+    limits: []const Limit = &.{},
     /// Undeclared and unused dependencies; the graph must have been
     /// scanned with manifests.
     dependencies: []const DependencyRule = &.{},
@@ -214,6 +257,8 @@ pub const Location = struct {
     path: []const u8,
     at: ?t.Position = null,
 };
+/// A count and the limit it is under or over.
+pub const Measure = struct { count: usize, limit: usize };
 /// A finding. Its evidence points into the graph's own records, so a
 /// finding stays small whichever rule made it; field access reads the
 /// same through the pointers.
@@ -234,6 +279,8 @@ pub const Violation = struct {
     path: ?[]const u8 = null,
     /// An unused declaration.
     dependency: ?*const t.Dependency = null,
+    /// The files counted, and the limit they are outside of.
+    measure: ?Measure = null,
     /// An allowance that exempts nothing. It points into the caller's rules.
     allowance: ?*const Allow = null,
     /// The package an undeclared import names, as a slice of its spelling.
@@ -274,6 +321,12 @@ pub const Violation = struct {
         token,
         /// A file no chain from an entry reaches.
         unreached,
+        /// A file that imports nothing a `MustImport` rule asks for.
+        unmet,
+        /// A file imported by fewer or more files than its limits.
+        dependents,
+        /// A file that imports more files than its limit.
+        dependencies,
         /// An import of a package its manifests do not declare.
         undeclared,
         /// A declaration no import uses.

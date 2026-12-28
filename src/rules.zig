@@ -17,6 +17,12 @@ pub const ReferenceRule = data.ReferenceRule;
 pub const Required = data.Required;
 /// Files every one of which some chain from an entry must reach.
 pub const Reachable = data.Reachable;
+/// Files that must import something.
+pub const MustImport = data.MustImport;
+/// How many files a file may import, or be imported by.
+pub const Limit = data.Limit;
+/// A count and the limit it is outside of.
+pub const Measure = data.Measure;
 /// Groups of files that may not import each other.
 pub const Independent = data.Independent;
 /// Files no cycle may pass through.

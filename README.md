@@ -336,6 +336,15 @@ A reachable rule names entry files by pattern and reports every file matching `f
 that no chain from an entry reaches (`unreached`); a file with no edges
 at all is unreached unless it is an entry. `kind` restricts the edges chains follow.
 
+A must-import rule reports each file of `from` that imports no file `to` matches and names
+none of the raw `targets`; `transitive` lets a chain do. A limit rule counts the distinct
+files that import a file and those it imports:
+
+```zig
+.must_import = &.{.{ .name = "commands log", .from = "src/commands/*.zig", .to = &.{"src/log.zig"} }},
+.limits = &.{.{ .name = "shared is shared", .files = "src/shared/**", .min_dependents = 2 }},
+```
+
 A token rule names identifiers, or string literals' values after their escapes, that
 only its owners' files may spell: `.{ .name = "console", .tokens = &.{ "CreateFileW",
 "WriteConsoleW" }, .owners = &.{"src/os/**"} }`. `*` in a token matches any bytes and `?`

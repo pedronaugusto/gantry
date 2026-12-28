@@ -61,7 +61,8 @@ fn body(w: *Writer, s: []const u8) Writer.Error!void {
 ///      "edges": [{"from", "to", "kind", "count", "at"?}],
 ///      "findings": [{"rule", "reason", "severity", "because"?, "edge"?,
 ///                    "reference"?, "token"?, "path"?, "dependency"?,
-///                    "package"?, "chain"?, "allowance"?}]}
+///                    "package"?, "chain"?, "measure"?,
+///                    "allowance"?}]}
 ///
 /// Nodes and edges are in the graph's order (by path, then target and
 /// kind), findings in the order given. A finding carries only the fields
@@ -69,7 +70,8 @@ fn body(w: *Writer, s: []const u8) Writer.Error!void {
 /// "offset", "line"?, "column"?, "member"?, "resolved", "kind"}, `token` as {"path", "kind",
 /// "text", "offset", "line", "column"} (a byte column), `dependency` as
 /// {"manifest", "name", "requirement", "source", "group", "origin",
-/// "scope"}, `chain` as paths, and `allowance` as {"from", "to", "kind"?,
+/// "scope"}, `chain` as paths,
+/// `measure` as {"count", "limit"}, and `allowance` as {"from", "to", "kind"?,
 /// "path"?, "at"?}, its patterns and where it is written. An edge's `at` is the first reference
 /// that made it, {"offset", "line", "column"}. Offsets and columns are bytes. `version` changes
 /// only when a field changes meaning or goes away.
@@ -143,6 +145,7 @@ pub fn json(w: *Writer, graph: *const Graph, findings: []const Violation) Writer
             }
             try w.writeByte(']');
         }
+        if (f.measure) |m| try w.print(", \"measure\": {{\"count\": {d}, \"limit\": {d}}}", .{ m.count, m.limit });
         if (f.allowance) |allow| try allowance(w, allow.*);
         try w.writeByte('}');
     }
@@ -415,6 +418,21 @@ fn message(w: *Writer, f: Violation) Writer.Error!void {
         .unreached => {
             try body(w, f.path.?);
             try w.writeAll(" is reached from no entry");
+        },
+        .unmet => {
+            try body(w, f.path.?);
+            try w.writeAll(" imports nothing the rule asks for");
+        },
+        .dependents, .dependencies => {
+            const m = f.measure.?;
+            try body(w, f.path.?);
+            try w.print("{s} {d} file{s}, {s} the limit of {d}", .{
+                if (f.reason == .dependents) " is imported by" else " imports",
+                m.count,
+                if (m.count == 1) "" else "s",
+                if (m.count < m.limit) "under" else "over",
+                m.limit,
+            });
         },
         .undeclared => {
             try body(w, f.package.?);
