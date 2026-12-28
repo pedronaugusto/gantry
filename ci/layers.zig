@@ -82,7 +82,7 @@ pub const layers: []const gantry.rules.Layer = &.{
     .{ .name = "public root", .patterns = &.{"src/gantry.zig"} },
     // The program: over gantry's module, which it reaches by its name.
     .{ .name = "program", .patterns = &.{
-        "src/main.zig",
+        "src/program.zig",
         "src/program/**",
     } },
 };
@@ -182,7 +182,7 @@ pub const required = [_][]const u8{
     "src/rules/patterns.zig",
     "src/report/message.zig",
     "src/report/text.zig",
-    "src/main.zig",
+    "src/program.zig",
     "src/program/cli.zig",
     "src/program/config.zig",
     "src/program/place.zig",

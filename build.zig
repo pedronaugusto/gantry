@@ -16,7 +16,7 @@ pub fn build(b: *std.Build) void {
     const xenoglyph = b.dependency("xenoglyph", .{ .target = target, .optimize = optimize }).module("xenoglyph");
     const root = b.addModule("gantry", .{ .root_source_file = b.path("src/gantry.zig"), .target = target, .optimize = optimize, .imports = &.{ .{ .name = "sweep", .module = sweep }, .{ .name = "aegis", .module = aegis }, .{ .name = "xenoglyph", .module = xenoglyph } } });
     b.installArtifact(b.addLibrary(.{ .name = "gantry", .root_module = root }));
-    if (b.isRoot()) b.installArtifact(b.addExecutable(.{ .name = "gantry", .root_module = programModule(b, root, "src/main.zig") orelse return }));
+    if (b.isRoot()) b.installArtifact(b.addExecutable(.{ .name = "gantry", .root_module = programModule(b, root, "src/program.zig") orelse return }));
 }
 
 /// The `gantry` program of the instance `dep`, for its target and in its mode, for a
@@ -28,7 +28,7 @@ pub fn build(b: *std.Build) void {
 ///     const check = b.addRunArtifact(@import("gantry").program(gantry) orelse return);
 pub fn program(dep: *std.Build.Dependency) ?*std.Build.Step.Compile {
     const d = dep.builder;
-    return d.addExecutable(.{ .name = "gantry", .root_module = programModule(d, dep.module("gantry"), "src/main.zig") orelse return null });
+    return d.addExecutable(.{ .name = "gantry", .root_module = programModule(d, dep.module("gantry"), "src/program.zig") orelse return null });
 }
 
 /// The program's sources from `source`, over the library's module `library`.

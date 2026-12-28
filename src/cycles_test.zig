@@ -128,7 +128,7 @@ test "a cycle of the rule's kind is found beside a shorter one of another" {
         .{ .from = "a", .to = "b" },
         .{ .from = "b", .to = "c" },
         .{ .from = "c", .to = "a" },
-        .{ .from = "b", .to = "a", .kind = .test_only },
+        .{ .from = "b", .to = "a", .kind = .@"test" },
     });
     defer graph.deinit();
     var findings = try graph.check(a, .{ .cycles = &.{

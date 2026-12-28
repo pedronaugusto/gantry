@@ -105,7 +105,7 @@ directories. Every report then draws it with no option of its own.
 ## The program
 
 `gantry` reads `gantry.toml`, walks the files under it and checks them. It is an
-executable of its own over the public module, in `src/main.zig` and
+executable of its own over the public module, in `src/program.zig` and
 `src/program/`; ensign reads its command line and strand its configuration.
 Both are lazy dependencies, asked for only when gantry is the package being
 built or when a build asks for the program by name (`program` in `build.zig`), so
