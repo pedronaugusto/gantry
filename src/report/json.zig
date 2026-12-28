@@ -353,17 +353,25 @@ fn writeSarif(gpa: std.mem.Allocator, w: *Writer, findings: []const Violation, p
 
 fn message(w: *Writer, f: Violation) Writer.Error!void {
     switch (f.reason) {
-        .upward, .forbidden => if (f.chain.len > 0) {
+        .upward, .forbidden, .sibling => if (f.chain.len > 0) {
             for (f.chain, 0..) |p, i| {
                 if (i > 0) try w.writeAll(" -> ");
                 try body(w, p);
             }
-            try w.writeAll(if (f.reason == .upward) " reaches a higher layer" else " is a forbidden chain");
+            try w.writeAll(switch (f.reason) {
+                .upward => " reaches a higher layer",
+                .sibling => " reaches another group",
+                else => " is a forbidden chain",
+            });
         } else {
             try body(w, f.edge.?.from);
             try w.writeAll(" -> ");
             try body(w, f.edge.?.to);
-            try w.writeAll(if (f.reason == .upward) " goes up a layer" else " is forbidden");
+            try w.writeAll(switch (f.reason) {
+                .upward => " goes up a layer",
+                .sibling => " crosses into another group",
+                else => " is forbidden",
+            });
         },
         .entry => {
             try body(w, f.edge.?.from);

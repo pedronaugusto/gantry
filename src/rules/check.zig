@@ -13,6 +13,7 @@ const Rules = data.Rules;
 const Allowances = allowances_module.Allowances;
 const Layering = chains_module.Layering;
 const Walks = chains_module.Walks;
+const Grouping = @import("groups.zig").Grouping;
 const Collector = data.Collector;
 /// Compiles every pattern `rules` names, so a pattern sweep refuses fails
 /// the check whatever the graph holds.
@@ -39,6 +40,9 @@ fn prepare(g: *Globs, rules: Rules) sweep.CompileError!void {
         for (r.entries) |p| _ = try g.get(.path, p);
         _ = try g.get(.path, r.files);
     }
+    for (rules.independent) |r| for (r.groups) |p| {
+        _ = try g.get(.path, p);
+    };
     for (rules.cycles) |r| _ = try g.get(.path, r.files);
     for (rules.dependencies) |r| {
         _ = try g.get(.path, r.from);
@@ -73,6 +77,18 @@ pub fn check(comptime dependencies: type, gpa: std.mem.Allocator, g: anytype, ru
         if (r.transitive) try walks.?.forbidden(&out, allowed, r) else try restricted(&globs, allowed, g.edges(), r, r.from, .forbidden, &out);
     }
     for (rules.nothing_imports) |r| try restricted(&globs, try allowances.of(arena, r.name), g.edges(), r, "**", .entry, &out);
+    for (rules.independent) |r| {
+        const allowed = try allowances.of(arena, r.name);
+        var grouping: Grouping = try .init(&globs, r.groups);
+        if (r.transitive) {
+            try walks.?.independent(&out, allowed, r, &grouping);
+        } else for (g.edges()) |*e| {
+            if (r.kind != null and r.kind.? != e.kind) continue;
+            const from = try grouping.of(arena, e.from) orelse continue;
+            const to = try grouping.of(arena, e.to) orelse continue;
+            if (from != to and !allowances_module.take(allowed, e.*)) try out.append(r, .sibling, .{ .edge = e });
+        }
+    }
     for (rules.references) |r| try references(gpa, &globs, g, r, &out);
     for (rules.tokens) |r| try tokens(arena, &globs, g, r, &out);
     for (rules.required) |r| for (r.paths) |path| if (!g.contains(path)) {
@@ -88,6 +104,7 @@ pub fn check(comptime dependencies: type, gpa: std.mem.Allocator, g: anytype, ru
 fn chained(rules: Rules) bool {
     for (rules.ordered) |r| if (r.transitive) return true;
     for (rules.forbidden) |r| if (r.transitive) return true;
+    for (rules.independent) |r| if (r.transitive) return true;
     return rules.cycles.len > 0 or rules.reachable.len > 0;
 }
 /// Each edge of the rule's kind from a file matching `from` to one matching

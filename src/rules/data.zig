@@ -54,6 +54,26 @@ pub const Reachable = struct {
     because: []const u8 = "",
     severity: Severity = .@"error",
 };
+/// Files of one group may not import files of another. A file's group is the
+/// shortest leading part of its path a pattern of `groups` matches; where that is
+/// the file itself its extension is left out, so with `src/features/*` the file
+/// `src/features/cart.zig` and those under `src/features/cart/` are one group. A
+/// file no pattern reaches is in no group, and may import any and be imported by
+/// all.
+pub const Independent = struct {
+    name: []const u8,
+    /// Path patterns, each naming many groups at once.
+    groups: []const []const u8,
+    /// The edges restricted; null restricts every kind.
+    kind: ?t.Kind = null,
+    /// Restrict every chain from one group to another through files of none,
+    /// not just the edges between them: one finding for each file and group it
+    /// reaches, with the shortest chain as `Violation.chain`.
+    transitive: bool = false,
+    /// Why the rule is there, for whoever meets its finding.
+    because: []const u8 = "",
+    severity: Severity = .@"error",
+};
 /// No cycle of the rule's edges may pass through its files. Files that all
 /// reach each other make one finding, whose chain is their shortest such cycle
 /// from its lowest file back to it: once it is broken the next one shows.
@@ -69,7 +89,7 @@ pub const CycleRule = struct {
     severity: Severity = .@"error",
 };
 /// An allowance exempts an edge from just the named rule: one of `ordered`,
-/// `forbidden`, `nothing_imports` or `cycles`. Every other rule is about a file
+/// `forbidden`, `nothing_imports`, `independent` or `cycles`. Every other rule is about a file
 /// or a name, and says itself what it leaves out. A layer name here means
 /// OrderedLayers.name.
 ///
@@ -88,7 +108,7 @@ pub const Allow = struct {
     at: ?Location = null,
 };
 /// The lists of `Rules` whose rules an allowance can name.
-pub const allowing = [_][]const u8{ "ordered", "forbidden", "nothing_imports", "cycles" };
+pub const allowing = [_][]const u8{ "ordered", "forbidden", "nothing_imports", "independent", "cycles" };
 pub const ReferenceRule = struct {
     name: []const u8,
     from: []const u8 = "**",
@@ -170,6 +190,8 @@ pub const Rules = struct {
     allowed: []const Allow = &.{},
     /// Like forbidden with an implicit from = **.
     nothing_imports: []const EdgeRule = &.{},
+    /// Files kept apart by group: features that may not import each other.
+    independent: []const Independent = &.{},
     references: []const ReferenceRule = &.{},
     required: []const Required = &.{},
     reachable: []const Reachable = &.{},
@@ -235,6 +257,8 @@ pub const Violation = struct {
         forbidden,
         /// An edge into a file `nothing_imports` names.
         entry,
+        /// An edge or chain from one group to another.
+        sibling,
         /// A reference a reference rule restricts.
         reference,
         /// A required path the graph lacks.

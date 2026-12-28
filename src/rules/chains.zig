@@ -5,6 +5,7 @@ const cycle_module = @import("../analysis/cycle.zig");
 const walk = @import("../analysis/reach.zig");
 const allowances_module = @import("allowances.zig");
 const data = @import("data.zig");
+const groups_module = @import("groups.zig");
 const patterns_module = @import("patterns.zig");
 const std = @import("std");
 const sweep = @import("sweep");
@@ -147,6 +148,47 @@ pub const Walks = struct {
             const first = try walk.chain(w.arena, w.forward, dist[j], filter, @intCast(v), &nodes) orelse continue;
             try w.report(out, r, .upward, first, nodes.items);
         };
+    }
+    /// For each file of a group and each other group it reaches, the shortest
+    /// chain there through files of no group.
+    pub fn independent(w: *const Walks, out: *Collector, allowed: Allowed, r: data.Independent, grouping: *groups_module.Grouping) error{OutOfMemory}!void {
+        const group = try w.arena.alloc(?u32, w.paths.len);
+        const passable = try w.arena.alloc(bool, w.paths.len);
+        for (w.paths, group, passable) |path, *at, *through| {
+            at.* = try grouping.of(w.arena, path);
+            through.* = at.* == null;
+        }
+        const filter: walk.Filter = .{ .follow = try w.follow(r.kind, allowed), .passable = passable };
+        const Found = struct {
+            start: u32,
+            group: usize,
+            first: u32,
+            nodes: []const u32,
+            fn less(_: void, x: @This(), y: @This()) bool {
+                return if (x.start != y.start) x.start < y.start else x.group < y.group;
+            }
+        };
+        var found: std.ArrayList(Found) = .empty;
+        const starts = try w.arena.alloc(bool, w.paths.len);
+        const targets = try w.arena.alloc(bool, w.paths.len);
+        const dist = try w.arena.alloc(u32, w.paths.len);
+        // Groups are numbered by their first file, so theirs is a fixed order.
+        for (0..grouping.ids.count()) |id| {
+            for (group, starts, targets) |at, *start, *target| {
+                target.* = at != null and at.? == id;
+                start.* = at != null and at.? != id;
+            }
+            try w.take(allowed, r.kind, starts, passable, targets);
+            try walk.distances(w.arena, w.backward, targets, filter, dist);
+            for (starts, 0..) |start, v| if (start) {
+                var nodes: std.ArrayList(u32) = .empty;
+                const from: u32 = @intCast(v); // safe: `init` refuses more paths than u32 counts.
+                const first = try walk.chain(w.arena, w.forward, dist, filter, from, &nodes) orelse continue;
+                try found.append(w.arena, .{ .start = from, .group = id, .first = first, .nodes = nodes.items });
+            };
+        }
+        std.mem.sort(Found, found.items, {}, Found.less);
+        for (found.items) |f| try w.report(out, r, .sibling, f.first, f.nodes);
     }
     /// One finding for each component of the edges the rule follows that has a
     /// cycle through one of its files: the shortest.

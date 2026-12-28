@@ -255,8 +255,27 @@ To follow some edge kinds only, analyse a graph of those edges (`Analysis.init`)
 `directoryCoupling()` does the same for every directory above a node: a dependency
 counts for each directory holding one end and not the other. Edges of several kinds between two files are one dependency.
 
-Rules restrict ordered layers, source/target patterns, raw references, required paths
-and cycles. Exceptions apply to a named restriction. Path patterns are git's, read by
+Rules restrict ordered layers, source/target patterns, groups, cycles, raw references and
+required paths. Each takes `because`, why it is there, and `severity`: `.@"error"` unless
+it says `.warning` or `.note`. A finding carries both, and `location()` gives its file and,
+for an import, a name or a token, the line and byte column.
+
+An allowance (`Rules.allowed`) takes edges from the rule it names. One that takes none is
+itself reported, as `stale`, so what a project exempts can only shrink:
+
+```zig
+var findings = try graph.check(gpa, .{
+    .ordered = &.{.{ .name = "layers", .because = "core ships alone", .layers = &.{
+        .{ .name = "core", .patterns = &.{"src/core/**"} },
+        .{ .name = "app", .patterns = &.{"src/app/**"} },
+    } }},
+    .independent = &.{.{ .name = "features", .groups = &.{"src/features/*"} }},
+    .cycles = &.{.{ .name = "no cycles", .kind = .import, .severity = .warning }},
+    .allowed = &.{.{ .rule = "layers", .from = "src/core/log.zig", .to = "src/app/config.zig", .because = "until config moves" }},
+});
+```
+
+Path patterns are git's, read by
 [sweep](https://github.com/pedronaugusto/sweep): `*`, `?` and brackets stay within a
 component, `**` standing as a whole component spans zero or more of them, so `a/**` is
 what lies under `a` and not `a` itself, `**` inside a component (`a**`) is `*`, and `\`
@@ -269,6 +288,14 @@ Gantry owns the dialect, so callers need no direct sweep dependency. A check com
 (an unclosed `[`, a trailing `\`) fails it with `error.InvalidPattern`, whatever the
 graph holds. Every matching restriction reports in rule order. These rules operate on
 the recovered graph.
+
+An independent rule keeps groups of files apart: with `src/features/*` in `groups`, what is
+under `src/features/cart/` and the file `src/features/cart.zig` are one group, and may not
+import those of `src/features/orders`. A file in no group is free either way. `transitive`
+restricts chains through such files too.
+
+A cycle rule reports, for each set of files that reach each other over edges of its `kind`,
+the shortest cycle through one of its `files`, closed, in `chain`.
 
 A `transitive` forbidden rule restricts chains of any length: each file matching
 `from` from which edges lead, through any files, to a file matching `to` reports the
