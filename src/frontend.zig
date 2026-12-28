@@ -41,8 +41,9 @@ pub const Form = enum {
 };
 
 /// Raw references borrow the source or the allocator passed to the lexer.
-/// `dead` as on `Reference`.
-pub const Spec = struct { name: []const u8, offset: usize, form: Form = .literal, member: ?[]const u8 = null, kind: Kind = .import, scope: []const u8 = "", python_base: bool = false, star: bool = false, dead: bool = false };
+/// `dead` as on `Reference`. `line` and `column` are the core's to fill in from
+/// `offset`, for every frontend alike; a reader leaves them 0.
+pub const Spec = struct { name: []const u8, offset: usize, line: usize = 0, column: usize = 0, form: Form = .literal, member: ?[]const u8 = null, kind: Kind = .import, scope: []const u8 = "", python_base: bool = false, star: bool = false, dead: bool = false };
 
 /// The lexical construct that recovery could not turn into a reference, or
 /// a manifest construct it could not turn into a declaration.

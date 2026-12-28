@@ -25,6 +25,8 @@ pub const TokenRule = data.TokenRule;
 pub const Rules = data.Rules;
 /// One finding: its rule, reason and what it is about.
 pub const Violation = data.Violation;
+/// Where a finding lies: its file, and the place in it.
+pub const Location = data.Location;
 /// The owned findings of one check.
 pub const Findings = data.Findings;
 /// What `Graph.check` fails with.

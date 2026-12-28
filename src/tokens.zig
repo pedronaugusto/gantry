@@ -7,6 +7,7 @@ const t = @import("types.zig");
 const l = @import("lexer.zig");
 const frontend_module = @import("frontend.zig");
 const Room = @import("lang/room.zig").Room;
+const lines_module = @import("lines.zig");
 const TokenRule = data_module.TokenRule;
 
 /// Collects the identifiers and string values the rules name, at most once
@@ -68,10 +69,10 @@ pub const Recorder = struct {
     }
     /// A file's recovery by the frontend listed for its language, recording
     /// rule tokens as it reads them, or by `module` from the `tokens` that
-    /// `lex` gave.
+    /// `lex` gave, each reference at its line.
     pub fn recover(r: *Recorder, comptime module: type, frontends: []const frontend_module.Frontend, scratch: std.mem.Allocator, index: usize, path: []const u8, language: t.Language, source: []const u8, tokens: []const l.Token) frontend_module.RecoverError!t.Recovery {
-        const frontend = frontend_module.find(frontends, language) orelse return module.recoverTokens(scratch, source, tokens);
-        return held(source, try frontend.recover(scratch, source, r.observer(scratch, index, path, language, source)));
+        const frontend = frontend_module.find(frontends, language) orelse return located(scratch, source, try module.recoverTokens(scratch, source, tokens));
+        return located(scratch, source, try held(source, try frontend.recover(scratch, source, r.observer(scratch, index, path, language, source))));
     }
     /// The observer that records file `index` while it is lexed, or null
     /// when it is recorded already or there are no rules. Valid until the
@@ -109,6 +110,13 @@ pub fn held(source: []const u8, recovery: t.Recovery) error{SourceTooLarge}!t.Re
     var room: Room = .of(source);
     for (recovery.specs) |spec| try room.take(spec.name.len + (if (spec.member) |member| member.len else 0));
     return recovery;
+}
+
+/// `recovery` with each reference's line and column in `source`.
+pub fn located(arena: std.mem.Allocator, source: []const u8, recovery: t.Recovery) std.mem.Allocator.Error!t.Recovery {
+    var placed = recovery;
+    placed.specs = try lines_module.locate(arena, source, recovery.specs);
+    return placed;
 }
 
 /// One file's observer: each word or string is checked as it is lexed,

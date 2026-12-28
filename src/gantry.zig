@@ -21,6 +21,8 @@ pub const Language = t.Language;
 pub const Kind = t.Kind;
 /// A dependency between two files, with its kind and reference count.
 pub const Edge = t.Edge;
+/// A place in a source file: its byte offset, line and byte column.
+pub const Position = t.Position;
 /// Reference occurrences, with checked addition and explicit raw extraction.
 pub const ReferenceCount = t.ReferenceCount;
 /// A diagnostic byte position, explicitly imported from or extracted to usize.

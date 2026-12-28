@@ -97,7 +97,7 @@ pub fn fromEdges(gpa: std.mem.Allocator, paths: []const []const u8, edges: []con
         const from = try path_module.normalize(a, edge.from);
         const to = try path_module.normalize(a, edge.to);
         if (!g.files.contains(from) or !g.files.contains(to)) return error.UnknownPath;
-        dest.* = .{ .from = from, .to = to, .kind = edge.kind, .count = edge.count };
+        dest.* = .{ .from = from, .to = to, .kind = edge.kind, .count = edge.count, .at = edge.at };
     }
     g.edges = try coalesce(owned);
     for (g.edges) |edge| {
@@ -146,13 +146,18 @@ pub fn aggregate(g: *const Storage, gpa: std.mem.Allocator, depth: usize) Aggreg
     result.edges = try coalesce(copied);
     return result;
 }
-/// Analysis owns its results independently of the graph.
+/// Sorts and merges `edges` in place: the counts of one edge add up, and its
+/// first place stays, whatever order they came in.
 pub fn coalesce(edges: []t.Edge) error{CountOverflow}![]const t.Edge {
     std.mem.sort(t.Edge, edges, {}, t.edgesLess);
     var n: usize = 0;
     for (edges) |edge| {
         if (n > 0 and std.mem.eql(u8, edges[n - 1].from, edge.from) and std.mem.eql(u8, edges[n - 1].to, edge.to) and edges[n - 1].kind == edge.kind) {
-            edges[n - 1].count = edges[n - 1].count.add(edge.count) catch return error.CountOverflow;
+            const kept = &edges[n - 1];
+            kept.count = kept.count.add(edge.count) catch return error.CountOverflow;
+            if (edge.at) |at| if (kept.at == null or at.before(kept.at.?)) {
+                kept.at = at;
+            };
         } else {
             edges[n] = edge;
             n += 1;
@@ -162,7 +167,30 @@ pub fn coalesce(edges: []t.Edge) error{CountOverflow}![]const t.Edge {
 }
 
 /// An edge between positions in sorted `paths`, before it is coalesced.
-pub const Pending = struct { from: t.NodeId, to: t.NodeId, kind: t.Kind };
+pub const Pending = struct { from: t.NodeId, to: t.NodeId, kind: t.Kind, place: Place };
+/// Which of `PendingEdges.places` an edge was read at.
+pub const Place = enum(u32) { _ };
+/// The edges of a scan before they are coalesced, with the places they were
+/// read at beside them: a package import makes many edges at one.
+pub const PendingEdges = struct {
+    list: std.ArrayList(Pending) = .empty,
+    places: std.ArrayList(t.Position) = .empty,
+
+    pub fn deinit(e: *PendingEdges, gpa: std.mem.Allocator) void {
+        e.list.deinit(gpa);
+        e.places.deinit(gpa);
+        e.* = undefined;
+    }
+    /// Keeps `at` for the edges read there.
+    pub fn place(e: *PendingEdges, gpa: std.mem.Allocator, at: t.Position) std.mem.Allocator.Error!Place {
+        const index = aegis.int.cast(u32, e.places.items.len) catch return error.OutOfMemory;
+        try e.places.append(gpa, at);
+        return @fromBackingInt(index);
+    }
+    pub fn add(e: *PendingEdges, gpa: std.mem.Allocator, from: t.NodeId, to: t.NodeId, kind: t.Kind, at: Place) std.mem.Allocator.Error!void {
+        try e.list.append(gpa, .{ .from = from, .to = to, .kind = kind, .place = at });
+    }
+};
 /// Each path's position, for `Pending` edges. Paths are sorted, so position
 /// order is the path order `edgesLess` sorts by.
 pub fn positions(arena: std.mem.Allocator, paths: []const []const u8) std.mem.Allocator.Error!std.StringHashMapUnmanaged(t.NodeId) {
@@ -177,30 +205,38 @@ pub fn positions(arena: std.mem.Allocator, paths: []const []const u8) std.mem.Al
     return result;
 }
 /// `coalesce` for pending edges, into exactly the storage the result needs.
-pub fn coalescePending(arena: std.mem.Allocator, paths: []const []const u8, pending: []Pending) CoalesceError![]const t.Edge {
+pub fn coalescePending(arena: std.mem.Allocator, paths: []const []const u8, read: *PendingEdges) CoalesceError![]const t.Edge {
+    const pending = read.list.items;
+    const places = read.places.items;
     const end: t.NodeId = .fromRaw(aegis.int.cast(u32, paths.len) catch return error.OutOfMemory);
     for (pending) |edge| {
         aegis.assert.invariant(edge.from.compare(end) == .lt, "edge.from.compare(end) == .lt");
         aegis.assert.invariant(edge.to.compare(end) == .lt, "edge.to.compare(end) == .lt");
     }
-    std.mem.sort(Pending, pending, {}, struct {
-        fn less(_: void, x: Pending, y: Pending) bool {
+    const Order = struct {
+        fn less(at: []const t.Position, x: Pending, y: Pending) bool {
             if (x.from != y.from) return x.from.compare(y.from) == .lt;
             if (x.to != y.to) return x.to.compare(y.to) == .lt;
-            return @backingInt(x.kind) < @backingInt(y.kind);
+            if (x.kind != y.kind) return @backingInt(x.kind) < @backingInt(y.kind);
+            return at[@backingInt(x.place)].before(at[@backingInt(y.place)]);
         }
-    }.less);
+        fn same(x: Pending, y: Pending) bool {
+            return x.from == y.from and x.to == y.to and x.kind == y.kind;
+        }
+    };
+    // The first of an edge's places sorts first, so it is the one kept.
+    std.mem.sort(Pending, pending, places, Order.less);
     var n: usize = 0;
     for (pending, 0..) |edge, i| {
-        if (i == 0 or !std.meta.eql(edge, pending[i - 1])) n += 1;
+        if (i == 0 or !Order.same(edge, pending[i - 1])) n += 1;
     }
     const edges = try arena.alloc(t.Edge, n);
     n = 0;
     for (pending, 0..) |edge, i| {
-        if (i > 0 and std.meta.eql(edge, pending[i - 1])) {
+        if (i > 0 and Order.same(edge, pending[i - 1])) {
             edges[n - 1].count = edges[n - 1].count.add(.fromRaw(1)) catch return error.CountOverflow;
         } else {
-            edges[n] = .{ .from = paths[edge.from.raw()], .to = paths[edge.to.raw()], .kind = edge.kind };
+            edges[n] = .{ .from = paths[edge.from.raw()], .to = paths[edge.to.raw()], .kind = edge.kind, .at = places[@backingInt(edge.place)] };
             n += 1;
         }
     }
@@ -218,7 +254,7 @@ pub fn get(g: anytype) *Storage {
 }
 
 comptime {
-    aegis.assert.invariant(@sizeOf(Pending) == 12, "a pending edge is two ids and a kind");
+    aegis.assert.invariant(@sizeOf(Pending) == 16, "a pending edge is two ids, a kind and a place");
     aegis.assert.invariant(@sizeOf(@FieldType(Pending, "from")) == @sizeOf(u32), "a pending edge's from is a u32 id");
     aegis.assert.invariant(@sizeOf(@FieldType(Pending, "to")) == @sizeOf(u32), "a pending edge's to is a u32 id");
 }

@@ -27,6 +27,7 @@ const memory_test_module = @import("testing/memory_test.zig");
 const hostile_test_module = @import("testing/hostile_test.zig");
 const build_test_module = @import("testing/build_test.zig");
 const frontends_test_module = @import("testing/frontends_test.zig");
+const lines_test_module = @import("lines_test.zig");
 const std = @import("std");
 const g = @import("gantry.zig");
 test "empty graph owns its result" {
@@ -73,4 +74,5 @@ test {
     _ = reference_links_test_module;
     _ = properties_test_module;
     _ = memory_test_module;
+    _ = lines_test_module;
 }

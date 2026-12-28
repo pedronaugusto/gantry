@@ -157,6 +157,12 @@ pub const Rules = struct {
     /// null permits cycles; a name enables and identifies the rule.
     no_cycles: ?[]const u8 = null,
 };
+/// A file and, where gantry knows one, a place in it.
+pub const Location = struct {
+    /// The file from the graph's root, empty for a finding about none.
+    path: []const u8,
+    at: ?t.Position = null,
+};
 /// A finding. Its evidence points into the graph's own records, so a
 /// finding stays small whichever rule made it; field access reads the
 /// same through the pointers.
@@ -182,6 +188,16 @@ pub const Violation = struct {
     /// A transitive rule's witness, its first file to its last; empty for
     /// every other finding. It lives as long as its `Findings`.
     chain: []const []const u8 = &.{},
+
+    /// Where the finding lies, for every report alike: the file it is about,
+    /// and the import, name or token in it. A chain lies where it starts.
+    pub fn location(v: Violation) Location {
+        if (v.reference) |r| return .{ .path = r.from, .at = if (r.line > 0) .{ .offset = r.offset, .line = r.line, .column = r.column } else null };
+        if (v.token) |k| return .{ .path = k.path, .at = .{ .offset = k.offset, .line = k.line, .column = k.column } };
+        if (v.dependency) |d| return .{ .path = d.manifest };
+        if (v.edge) |e| return .{ .path = e.from, .at = e.at };
+        return .{ .path = v.path orelse "" };
+    }
 
     pub const Reason = enum {
         /// An edge or chain from a layer to a higher one.

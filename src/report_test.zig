@@ -116,11 +116,12 @@ test "sarif with source places reference and token findings at a line and code p
     defer out.deinit();
     try report.sarif(a, std.testing.io, &out.writer, findings, fixture, f.Fixture.read, .{});
     try golden("source.sarif", out.written());
-    // Without source, a token keeps its line and a reference is about its file.
+    // Without source, each keeps its line and has no column.
     out.clearRetainingCapacity();
     try report.sarif(a, std.testing.io, &out.writer, findings, {}, null, .{});
     try expect(std.mem.find(u8, out.written(), "\"region\": {\"startLine\": 4}") != null);
-    try eq(1, std.mem.count(u8, out.written(), "\"region\""));
+    try expect(std.mem.find(u8, out.written(), "\"region\": {\"startLine\": 3}") != null);
+    try eq(2, std.mem.count(u8, out.written(), "\"region\""));
 }
 
 test "sarif with source keeps a finding whose file reads null or is shorter than its offset" {

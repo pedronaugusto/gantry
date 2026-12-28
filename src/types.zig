@@ -24,11 +24,37 @@ pub const Observer = frontend.Observer;
 /// replacements that disagree, or memory. A spelling that is no path resolves
 /// to nothing.
 pub const ResolveError = error{ ConflictingReplacement, OutOfMemory };
-pub const Edge = struct { from: []const u8, to: []const u8, kind: Kind = .import, count: ReferenceCount = .fromRaw(1) };
+/// A place in a source file: a byte offset, and the line and byte column it is
+/// at, both counted from 1.
+pub const Position = struct {
+    offset: usize,
+    line: usize,
+    column: usize,
+
+    /// Whether `a` comes first: the lower offset, and any order that holds for
+    /// two of one offset, which only a caller's own positions can be.
+    pub fn before(a: Position, b: Position) bool {
+        if (a.offset != b.offset) return a.offset < b.offset;
+        return if (a.line != b.line) a.line < b.line else a.column < b.column;
+    }
+};
+pub const Edge = struct {
+    from: []const u8,
+    to: []const u8,
+    kind: Kind = .import,
+    count: ReferenceCount = .fromRaw(1),
+    /// The first reference in `from` that made the edge, the one with the
+    /// lowest offset. Null where no scan made it: a caller's own edge that
+    /// gave none, and an aggregate's, which stands for many files.
+    at: ?Position = null,
+};
 pub const Reference = struct {
     from: []const u8,
     name: []const u8,
     offset: usize,
+    /// One-based line and byte column of `offset`; 0 where no scan made it.
+    line: usize = 0,
+    column: usize = 0,
     member: ?[]const u8 = null,
     resolved: bool = false,
     kind: Kind = .import,

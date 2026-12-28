@@ -2,6 +2,7 @@
 const owned_slice_module = @import("owned_slice.zig");
 const tokens_module = @import("tokens.zig");
 const imports_module = @import("imports.zig");
+const lines_module = @import("lines.zig");
 const graph_module = @import("graph.zig");
 const reader_module = @import("scan/reader.zig");
 const patterns_module = @import("rules/patterns.zig");
@@ -71,9 +72,13 @@ fn importsFrom(gpa: std.mem.Allocator, frontends: []const Frontend, language: La
     result.recovery = try extract(a, frontends, language, try a.dupe(u8, source), null, 0, "");
     return ImportStore.owner(Imports, result);
 }
+/// `read`, each reference at its line.
+fn extract(arena: std.mem.Allocator, frontends: []const Frontend, language: Language, source: []const u8, recorder: ?*Recorder, index: usize, file: []const u8) !t.Recovery {
+    return tokens_module.located(arena, source, try recoverSource(arena, frontends, language, source, recorder, index, file));
+}
 /// Recovery, handing the token stream to the token rules on the way when
 /// `recorder` still wants this file.
-fn extract(arena: std.mem.Allocator, frontends: []const Frontend, language: Language, source: []const u8, recorder: ?*Recorder, index: usize, file: []const u8) !t.Recovery {
+fn recoverSource(arena: std.mem.Allocator, frontends: []const Frontend, language: Language, source: []const u8, recorder: ?*Recorder, index: usize, file: []const u8) !t.Recovery {
     return switch (language) {
         inline else => |lang| {
             const seen = if (recorder) |r| r.observer(arena, index, file, lang, source) else null;
@@ -256,11 +261,11 @@ fn fill(gpa: std.mem.Allocator, w: std.mem.Allocator, g: *Graph, reader: anytype
     // Edges wait as path positions outside graph storage: a quarter of an
     // `Edge`, and their outgrown buffers go back to the allocator.
     const position = try Graph.positions(w, g.paths);
-    var edges: std.ArrayList(Graph.Pending) = .empty;
+    var edges: Graph.PendingEdges = .{};
     defer edges.deinit(gpa);
     var refs: std.ArrayList(Reference) = .empty;
     try readSources(gpa, a, g, options, reader, scratch, progress, &recorder, cached, .{ .code_enabled = code_enabled, .inactive = inactive, .base_ctx = base_ctx, .test_files = test_files, .reexports = reexports, .java_packages = java_packages, .java_longest = java_longest, .index = index, .position = position }, &edges, &refs, &unsupported);
-    return finish(a, g, options.manifests, reader, progress, &recorder, edges.items, &refs, &deps, &unsupported);
+    return finish(a, g, options.manifests, reader, progress, &recorder, &edges, &refs, &deps, &unsupported);
 }
 
 /// What `walk` fails with: what `std.Io.Dir.openDir` and listing a
@@ -370,7 +375,7 @@ fn readManifests(w: std.mem.Allocator, arena: std.mem.Allocator, g: *Graph, opti
 }
 
 /// Recover sources after language indexes are complete; read buffers stay local.
-fn readSources(gpa: std.mem.Allocator, arena: std.mem.Allocator, g: *Graph, options: Options, reader: anytype, scratch: *std.heap.ArenaAllocator, progress: *diagnostics.Progress, recorder: *Recorder, cached: []?t.Recovery, indexes: anytype, edges: *std.ArrayList(Graph.Pending), refs: *std.ArrayList(Reference), unsupported: *std.ArrayList(t.UnsupportedReference)) !void {
+fn readSources(gpa: std.mem.Allocator, arena: std.mem.Allocator, g: *Graph, options: Options, reader: anytype, scratch: *std.heap.ArenaAllocator, progress: *diagnostics.Progress, recorder: *Recorder, cached: []?t.Recovery, indexes: anytype, edges: *Graph.PendingEdges, refs: *std.ArrayList(Reference), unsupported: *std.ArrayList(t.UnsupportedReference)) !void {
     aegis.assert.invariant(cached.len == 0 or cached.len == g.paths.len, "a cached recovery for every path, or none");
     for (g.paths, 0..) |p, file_index| {
         if (indexes.inactive.contains(p)) continue;
@@ -395,7 +400,7 @@ fn readSources(gpa: std.mem.Allocator, arena: std.mem.Allocator, g: *Graph, opti
         const from: t.NodeId = .fromRaw(@intCast(file_index)); // safe: positions validates g.paths.len fits u32.
         if (lexed and !code) {
             progress.at(.imports, p);
-            _ = extract(s, options.frontends, language.?, text, recorder, file_index, p) catch |err| try progress.tolerate(err);
+            _ = recoverSource(s, options.frontends, language.?, text, recorder, file_index, p) catch |err| try progress.tolerate(err);
         }
         if (code) {
             var seen: std.AutoHashMapUnmanaged(struct { usize, t.NodeId }, void) = .empty;
@@ -423,19 +428,25 @@ fn readSources(gpa: std.mem.Allocator, arena: std.mem.Allocator, g: *Graph, opti
                     try progress.tolerate(err);
                     break :unresolved &.{};
                 };
-                try refs.append(arena, .{ .from = p, .name = if (prior != null) spec.name else try arena.dupe(u8, spec.name), .offset = spec.offset, .member = if (spec.member) |member| (if (prior != null) member else try arena.dupe(u8, member)) else null, .resolved = targets.len > 0, .kind = kind, .form = spec.form, .dead = spec.dead });
+                try refs.append(arena, .{ .from = p, .name = if (prior != null) spec.name else try arena.dupe(u8, spec.name), .offset = spec.offset, .line = spec.line, .column = spec.column, .member = if (spec.member) |member| (if (prior != null) member else try arena.dupe(u8, member)) else null, .resolved = targets.len > 0, .kind = kind, .form = spec.form, .dead = spec.dead });
                 if (spec.member != null) continue;
                 // An initializer every name of the import passes over is not used.
                 if (spec.python_base and !spec.star) if (named.get(spec.offset)) |all| if (all == .modules) continue;
+                // One place for all the files a package import leads to.
+                var place: ?Graph.Place = null;
                 for (targets) |target| {
                     const edge_kind: Kind = if (kind == .@"test" or (code_kind_module.targetDecides(language.?, spec.form) and testFile(indexes.test_files, language.?, target))) .@"test" else kind;
                     if (!enabled(options, edge_kind)) continue;
                     const to = indexes.position.get(target).?;
                     const entry = try seen.getOrPut(s, .{ spec.offset, to });
-                    if (!entry.found_existing) try edges.append(gpa, .{ .from = from, .to = to, .kind = edge_kind });
+                    if (entry.found_existing) continue;
+                    const at = place orelse try edges.place(gpa, .{ .offset = spec.offset, .line = spec.line, .column = spec.column });
+                    place = at;
+                    try edges.add(gpa, from, to, edge_kind, at);
                 }
             }
         }
+        var lines: TextLines = .{};
         if (links) {
             progress.at(.links, p);
             const found = recover.links(s, text) catch |err| empty: {
@@ -443,19 +454,33 @@ fn readSources(gpa: std.mem.Allocator, arena: std.mem.Allocator, g: *Graph, opti
                 break :empty &.{};
             };
             for (found) |spec| {
-                if (try recover.linkTarget(ctx, &indexes.index, p, spec)) |target| if (!std.mem.eql(u8, target, p)) try edges.append(gpa, .{ .from = from, .to = indexes.position.get(target).?, .kind = .link });
+                const target = (try recover.linkTarget(ctx, &indexes.index, p, spec)) orelse continue;
+                if (std.mem.eql(u8, target, p)) continue;
+                try edges.add(gpa, from, indexes.position.get(target).?, .link, try edges.place(gpa, try lines.at(s, text, spec.offset)));
             }
         }
         if (assets) {
             progress.at(.assets, p);
             for (try recover.assets(s, text)) |spec| {
                 const target = (try ctx.candidate("", spec.name, &.{""})) orelse (try ctx.candidate(path.dir(p), spec.name, &.{""})) orelse continue;
-                if (!std.mem.eql(u8, target, p)) try edges.append(gpa, .{ .from = from, .to = indexes.position.get(target).?, .kind = .asset });
+                if (std.mem.eql(u8, target, p)) continue;
+                try edges.add(gpa, from, indexes.position.get(target).?, .asset, try edges.place(gpa, try lines.at(s, text, spec.offset)));
             }
         }
         _ = scratch.reset(.{ .retain_with_limit = scratch_kept });
     }
 }
+
+/// The lines of a text whose links and words are references only where they
+/// lead to a file: found when the first one does.
+const TextLines = struct {
+    known: ?lines_module.Lines = null,
+
+    fn at(l: *TextLines, arena: std.mem.Allocator, text: []const u8, offset: usize) std.mem.Allocator.Error!t.Position {
+        if (l.known == null) l.known = try .init(arena, text, text.len);
+        return l.known.?.at(offset);
+    }
+};
 
 /// What the names each `from … import` lists are, by the statement's offset:
 /// all of them modules, or not.
@@ -477,7 +502,7 @@ fn testFile(tests: std.StringHashMapUnmanaged(void), language: Language, file: [
 }
 
 /// Publish sorted graph records only after every read succeeds.
-fn finish(arena: std.mem.Allocator, g: *Graph, manifests_enabled: bool, reader: anytype, progress: *diagnostics.Progress, recorder: *Recorder, edges: []Graph.Pending, refs: *std.ArrayList(Reference), deps: *std.ArrayList(Dependency), unsupported: *std.ArrayList(t.UnsupportedReference)) !graph_module.Graph {
+fn finish(arena: std.mem.Allocator, g: *Graph, manifests_enabled: bool, reader: anytype, progress: *diagnostics.Progress, recorder: *Recorder, edges: *Graph.PendingEdges, refs: *std.ArrayList(Reference), deps: *std.ArrayList(Dependency), unsupported: *std.ArrayList(t.UnsupportedReference)) !graph_module.Graph {
     progress.at(.graph, null);
     g.edges = try Graph.coalescePending(arena, g.paths, edges);
     std.mem.sort(Reference, refs.items, {}, struct {

@@ -401,10 +401,14 @@ fn finding(value: std.json.Value, nodes: []const std.json.Value) Error!void {
 }
 
 fn reference(value: std.json.Value) Error!void {
-    const fields = try object(value, "a reference", &.{ "from", "name", "offset", "member", "resolved", "kind" });
+    const fields = try object(value, "a reference", &.{ "from", "name", "offset", "line", "column", "member", "resolved", "kind" });
     _ = try string(fields, "from");
     _ = try string(fields, "name");
     try natural(fields, "offset", 0);
+    if (fields.contains("line")) {
+        try natural(fields, "line", 1);
+        try natural(fields, "column", 1);
+    }
     if (fields.contains("member")) _ = try string(fields, "member");
     const resolved = fields.get("resolved") orelse return fail(error.InvalidJson, "json: no 'resolved'", .{});
     if (resolved != .bool) return fail(error.InvalidJson, "json: 'resolved' is not a boolean", .{});
@@ -429,13 +433,19 @@ fn dependency(value: std.json.Value) Error!void {
 }
 
 fn edge(value: std.json.Value, nodes: []const std.json.Value) Error!void {
-    const fields = try object(value, "an edge", &.{ "from", "to", "kind", "count" });
+    const fields = try object(value, "an edge", &.{ "from", "to", "kind", "count", "at" });
     for ([_][]const u8{ "from", "to" }) |end| {
         const path = try string(fields, end);
         if (!named(nodes, path)) return fail(error.InvalidJson, "json: an edge ends at '{s}', no node", .{path});
     }
     try tag(g.Kind, fields, "kind");
     try natural(fields, "count", 1);
+    if (fields.get("at")) |place| {
+        const at = try object(place, "a place", &.{ "offset", "line", "column" });
+        try natural(at, "offset", 0);
+        try natural(at, "line", 1);
+        try natural(at, "column", 1);
+    }
 }
 
 /// A node has `path`. `json` checked every node as an object with a string

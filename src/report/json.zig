@@ -58,7 +58,7 @@ fn body(w: *Writer, s: []const u8) Writer.Error!void {
 ///
 ///     {"format": "gantry", "version": 1,
 ///      "nodes": [{"path"}],
-///      "edges": [{"from", "to", "kind", "count"}],
+///      "edges": [{"from", "to", "kind", "count", "at"?}],
 ///      "findings": [{"rule", "reason", "severity", "because"?, "edge"?,
 ///                    "reference"?, "token"?, "path"?, "dependency"?,
 ///                    "package"?, "chain"?}]}
@@ -66,10 +66,11 @@ fn body(w: *Writer, s: []const u8) Writer.Error!void {
 /// Nodes and edges are in the graph's order (by path, then target and
 /// kind), findings in the order given. A finding carries only the fields
 /// its rule set: `edge` as an edge, `reference` as {"from", "name",
-/// "offset", "member"?, "resolved", "kind"}, `token` as {"path", "kind",
+/// "offset", "line"?, "column"?, "member"?, "resolved", "kind"}, `token` as {"path", "kind",
 /// "text", "offset", "line", "column"} (a byte column), `dependency` as
 /// {"manifest", "name", "requirement", "source", "group", "origin",
-/// "scope"}, and `chain` as paths. Offsets are bytes. `version` changes
+/// "scope"}, and `chain` as paths. An edge's `at` is the first reference
+/// that made it, {"offset", "line", "column"}. Offsets and columns are bytes. `version` changes
 /// only when a field changes meaning or goes away.
 pub fn json(w: *Writer, graph: *const Graph, findings: []const Violation) Writer.Error!void {
     try w.writeAll("{\n  \"format\": \"gantry\",\n  \"version\": 1,\n  \"nodes\": [");
@@ -102,6 +103,7 @@ pub fn json(w: *Writer, graph: *const Graph, findings: []const Violation) Writer
             try w.writeAll(", \"name\": ");
             try string(w, r.name);
             try w.print(", \"offset\": {d}", .{r.offset});
+            if (r.line > 0) try w.print(", \"line\": {d}, \"column\": {d}", .{ r.line, r.column });
             if (r.member) |m| {
                 try w.writeAll(", \"member\": ");
                 try string(w, m);
@@ -150,7 +152,9 @@ fn edge(w: *Writer, e: t.Edge) Writer.Error!void {
     try string(w, e.from);
     try w.writeAll(", \"to\": ");
     try string(w, e.to);
-    try w.print(", \"kind\": \"{s}\", \"count\": {d}}}", .{ @tagName(e.kind), e.count.raw() });
+    try w.print(", \"kind\": \"{s}\", \"count\": {d}", .{ @tagName(e.kind), e.count.raw() });
+    if (e.at) |at| try w.print(", \"at\": {{\"offset\": {d}, \"line\": {d}, \"column\": {d}}}", .{ at.offset, at.line, at.column });
+    try w.writeByte('}');
 }
 
 pub const SarifOptions = struct {
@@ -162,17 +166,17 @@ pub const SarifOptions = struct {
 /// Findings as a SARIF 2.1.0 log of one run, for GitHub code scanning and
 /// other SARIF readers. Each rule name is a rule id, listed once in name
 /// order with its `because` as its description; each finding is a result of
-/// its severity at the file it is about, in the order given. Edge, path and declaration findings are about a whole
-/// file. Without a reader (`read` null, `context` `{}`) only a token
-/// finding has a line. With `read(scratch, io, context, path)` as `scan`
-/// takes it, each file a reference or token finding names is read once to
-/// place those findings at a line and column (in Unicode code points). A
-/// null read, or an offset past the bytes, leaves the finding where it
-/// would be without a reader; a read error is returned.
+/// its severity at the file it is about, in the order given, and at its line
+/// where `Violation.location` has one. SARIF's columns are Unicode code
+/// points, which only the file's bytes give: with `read(scratch, io, context,
+/// path)` as `scan` takes it, each file a finding has an offset in is read
+/// once for them, and without a reader (`read` null, `context` `{}`) no
+/// column is written. A null read, or an offset past the bytes, leaves the
+/// finding where it would be without a reader; a read error is returned.
 pub fn sarif(gpa: std.mem.Allocator, io: std.Io, w: *Writer, findings: []const Violation, context: anytype, comptime read: anytype, options: SarifOptions) (Error || SourceError(read))!void {
     const positions = try gpa.alloc(?Position, findings.len);
     defer gpa.free(positions);
-    for (findings, positions) |f, *p| p.* = if (f.token) |k| .{ .line = k.line } else null;
+    for (findings, positions) |f, *p| p.* = if (f.location().at) |at| .{ .line = at.line } else null;
     if (@TypeOf(read) != @TypeOf(null)) try locate(gpa, io, findings, context, read, positions);
     try writeSarif(gpa, w, findings, positions, options);
 }
@@ -196,7 +200,10 @@ fn locate(gpa: std.mem.Allocator, io: std.Io, findings: []const Violation, conte
     var spots: std.ArrayList(Spot) = .empty;
     defer spots.deinit(gpa);
     for (findings, 0..) |f, i| {
-        if (f.reference) |r| try spots.append(gpa, .{ .path = r.from, .offset = r.offset, .finding = i }) else if (f.token) |k| try spots.append(gpa, .{ .path = k.path, .offset = k.offset, .finding = i });
+        const place = f.location();
+        // A reference no scan made has an offset and no line.
+        const offset = if (f.reference) |r| r.offset else if (place.at) |at| at.offset else continue;
+        try spots.append(gpa, .{ .path = place.path, .offset = offset, .finding = i });
     }
     std.mem.sort(Spot, spots.items, {}, Spot.less);
     var scratch: std.heap.ArenaAllocator = .init(gpa);
@@ -299,7 +306,7 @@ fn writeSarif(gpa: std.mem.Allocator, w: *Writer, findings: []const Violation, p
         try message(w, f);
         try w.writeAll("\"}, \"locations\": [{\"physicalLocation\": {\"artifactLocation\": {\"uri\": \"");
         try uri(w, options.uri_prefix);
-        try uri(w, subject(f));
+        try uri(w, f.location().path);
         try w.writeAll("\"}");
         if (position) |p| {
             try w.print(", \"region\": {{\"startLine\": {d}", .{p.line});
@@ -315,15 +322,6 @@ fn writeSarif(gpa: std.mem.Allocator, w: *Writer, findings: []const Violation, p
         \\}
         \\
     );
-}
-
-/// The file a finding is about.
-fn subject(f: Violation) []const u8 {
-    if (f.reference) |r| return r.from;
-    if (f.token) |k| return k.path;
-    if (f.dependency) |d| return d.manifest;
-    if (f.edge) |e| return e.from;
-    return f.path orelse "";
 }
 
 fn message(w: *Writer, f: Violation) Writer.Error!void {
