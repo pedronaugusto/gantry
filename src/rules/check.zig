@@ -18,9 +18,12 @@ const Collector = data.Collector;
 /// Compiles every pattern `rules` names, so a pattern sweep refuses fails
 /// the check whatever the graph holds.
 fn prepare(g: *Globs, rules: Rules) sweep.CompileError!void {
-    for (rules.ordered) |r| for (r.layers) |l| for (l.patterns) |p| {
-        _ = try g.get(.path, p);
-    };
+    for (rules.ordered) |r| {
+        for (r.layers) |l| for (l.patterns) |p| {
+            _ = try g.get(.path, p);
+        };
+        if (r.covers) |p| _ = try g.get(.path, p);
+    }
     for (rules.forbidden) |r| _ = .{ try g.get(.path, r.from), try g.get(.path, r.to) };
     for (rules.allowed) |r| _ = .{ try g.get(.path, r.from), try g.get(.path, r.to) };
     for (rules.nothing_imports) |r| _ = try g.get(.path, r.to);
@@ -70,6 +73,10 @@ pub fn check(comptime dependencies: type, gpa: std.mem.Allocator, g: anytype, ru
             try walks.?.layers(&out, allowed, &layering);
         } else for (g.edges()) |*e| {
             if (try layering.layer(arena, e.to) > try layering.layer(arena, e.from) and !allowances_module.take(allowed, e.*)) try out.append(r, .upward, .{ .edge = e });
+        }
+        if (r.covers) |pattern| {
+            const covered = try globs.get(.path, pattern);
+            for (g.paths()) |path| if (covered.matches(path) and layering.named(path) == null) try out.append(r, .unlayered, .{ .path = path });
         }
     }
     for (rules.forbidden) |r| {

@@ -12,6 +12,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - An allowance that exempts nothing is a finding, so a check that passed can now report one: remove the allowance. An allowance for a rule that takes none, or for a name no rule has, is one too.
 - `rules.Violation.Reason` has a new value, `rules.Violation.Reason.stale`, for such an allowance: a switch over every reason needs its prong.
 - `rules.Violation.Reason` has a new value, `rules.Violation.Reason.sibling`, for an import from one group to another.
+- `rules.Violation.Reason` has a new value, `rules.Violation.Reason.unlayered`, for a file without a layer it must have.
 
 ### Added
 
@@ -22,6 +23,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `rules.CycleRule`: no cycle of its kind may pass through its files, less the edges allowed for it by `rules.Allow`. The finding's `chain` is the shortest such cycle, closed, from its lowest file.
 - `rules.Violation.allowance`, the allowance a `stale` finding is about, and `rules.Allow.at`, where it is written, for a caller that read it from a file. `report.json` writes the allowance; `report.sarif` gives a finding about no file no location.
 - `rules.Independent` in `Rules.independent`: files grouped by one pattern, such as `src/features/*`, may not import another group's, directly or, with `transitive`, through files of no group.
+- `rules.OrderedLayers.covers`: the files that must have a layer. Each it matches that no layer names is a finding.
 
 ### Changed
 

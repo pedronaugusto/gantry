@@ -20,6 +20,9 @@ pub const OrderedLayers = struct {
     /// chains reaches through unlayered files alone, the shortest such
     /// chain. A chain through another layered file is that file's.
     transitive: bool = false,
+    /// The files that must have a layer, as a path pattern: each it matches that
+    /// no layer names is a finding of its own. Null asks it of none.
+    covers: ?[]const u8 = null,
     /// Why the rule is there, for whoever meets its finding.
     because: []const u8 = "",
     severity: Severity = .@"error",
@@ -226,7 +229,7 @@ pub const Violation = struct {
     reference: ?*const t.Reference = null,
     /// A token outside its owners' files.
     token: ?*const t.Token = null,
-    /// A missing required path, an unreachable file, the file a chain
+    /// The file a rule about files reports, a missing required path, the file a chain
     /// ends in, or the manifest an undeclared import was looked up in.
     path: ?[]const u8 = null,
     /// An unused declaration.
@@ -257,6 +260,8 @@ pub const Violation = struct {
         forbidden,
         /// An edge into a file `nothing_imports` names.
         entry,
+        /// A file `OrderedLayers.covers` matches and no layer names.
+        unlayered,
         /// An edge or chain from one group to another.
         sibling,
         /// A reference a reference rule restricts.

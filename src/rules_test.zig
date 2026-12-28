@@ -481,3 +481,19 @@ test "an allowance of a transitive rule is used by an edge on a chain the rule w
     try expectReasons(&.{.stale}, layers.items());
     try std.testing.expectEqualStrings("aside", layers.items()[0].allowance.?.to);
 }
+
+test "covers asks a layer of every file it matches, direct and transitive" {
+    var graph = try g.Graph.fromEdges(a, &.{ "docs/a.md", "src/core/a.zig", "src/new/b.zig", "src/main.zig" }, &.{.{ .from = "src/core/a.zig", .to = "src/new/b.zig" }});
+    defer graph.deinit();
+    for ([_]bool{ false, true }) |transitive| {
+        var findings = try graph.check(a, .{ .ordered = &.{.{ .name = "layers", .transitive = transitive, .covers = "src/**", .severity = .warning, .layers = &.{
+            .{ .name = "core", .patterns = &.{"src/core/**"} },
+            .{ .name = "app", .patterns = &.{"src/*.zig"} },
+        } }} });
+        defer findings.deinit();
+        try expectReasons(&.{.unlayered}, findings.items());
+        try std.testing.expectEqualStrings("src/new/b.zig", findings.items()[0].location().path);
+        try eq(g.rules.Severity.warning, findings.items()[0].severity);
+    }
+    try std.testing.expectError(error.InvalidPattern, graph.check(a, .{ .ordered = &.{.{ .name = "layers", .layers = &.{}, .covers = "src/[" }} }));
+}

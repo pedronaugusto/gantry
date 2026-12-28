@@ -289,6 +289,9 @@ Gantry owns the dialect, so callers need no direct sweep dependency. A check com
 graph holds. Every matching restriction reports in rule order. These rules operate on
 the recovered graph.
 
+With `covers = "src/**"` an ordered rule also reports each file there that no layer names
+(`unlayered`), so a new directory cannot slip past the layers.
+
 An independent rule keeps groups of files apart: with `src/features/*` in `groups`, what is
 under `src/features/cart/` and the file `src/features/cart.zig` are one group, and may not
 import those of `src/features/orders`. A file in no group is free either way. `transitive`

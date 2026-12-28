@@ -408,6 +408,10 @@ fn message(w: *Writer, f: Violation) Writer.Error!void {
             try body(w, f.path.?);
             try w.writeAll(" is required and missing");
         },
+        .unlayered => {
+            try body(w, f.path.?);
+            try w.writeAll(" is in no layer");
+        },
         .unreached => {
             try body(w, f.path.?);
             try w.writeAll(" is reached from no entry");
