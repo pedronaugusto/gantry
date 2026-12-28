@@ -380,9 +380,11 @@ pub fn json(gpa: std.mem.Allocator, text: []const u8) Error!void {
 }
 
 fn finding(value: std.json.Value, nodes: []const std.json.Value) Error!void {
-    const fields = try object(value, "a finding", &.{ "rule", "reason", "edge", "reference", "token", "path", "dependency", "package", "chain" });
+    const fields = try object(value, "a finding", &.{ "rule", "reason", "severity", "because", "edge", "reference", "token", "path", "dependency", "package", "chain" });
     _ = try string(fields, "rule");
     try tag(g.rules.Violation.Reason, fields, "reason");
+    try tag(g.rules.Severity, fields, "severity");
+    if (fields.contains("because")) _ = try string(fields, "because");
     if (fields.get("edge")) |e| try edge(e, nodes);
     if (fields.get("reference")) |r| try reference(r);
     if (fields.get("token")) |k| try token(k);

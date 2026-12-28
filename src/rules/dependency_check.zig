@@ -307,7 +307,7 @@ pub fn check(arena: std.mem.Allocator, g: anytype, rule: data.DependencyRule, gl
         // Once per file and package: a `from` import spells several names.
         const key = try arena.print("{s}\x00{s}", .{ ref.from, package });
         if ((try reported.getOrPut(arena, key)).found_existing) continue;
-        try out.items.append(out.gpa, .{ .rule = rule.name, .reason = .undeclared, .reference = ref, .package = package, .path = manifests[0] });
+        try out.append(rule, .undeclared, .{ .reference = ref, .package = package, .path = manifests[0] });
     }
     for (deps, used) |*dep, is_used| {
         if (is_used or !active.contains(dep.manifest)) continue;
@@ -318,7 +318,7 @@ pub fn check(arena: std.mem.Allocator, g: anytype, rule: data.DependencyRule, gl
             if (wanted == scope) break;
         } else continue;
         if (ignored(ignore, dep.name) or ignored(ignore, dep.shortName()) or quiet(dep.*)) continue;
-        try out.items.append(out.gpa, .{ .rule = rule.name, .reason = .unused, .dependency = dep, .path = dep.manifest });
+        try out.append(rule, .unused, .{ .dependency = dep, .path = dep.manifest });
     }
 }
 /// Declarations no import can name: a Go module only other modules

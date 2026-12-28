@@ -24,11 +24,11 @@
     {"from": "tests/main_test.zig", "to": "src/main.zig", "kind": "test", "count": 1}
   ],
   "findings": [
-    {"rule": "lang is a leaf", "reason": "forbidden", "edge": {"from": "src/lang/c.zig", "to": "src/store.zig", "kind": "import", "count": 1}},
-    {"rule": "main reaches no model", "reason": "forbidden", "edge": {"from": "src/main.zig", "to": "src/store.zig", "kind": "import", "count": 2}, "path": "src/model.zig", "chain": ["src/main.zig", "src/store.zig", "src/model.zig"]},
-    {"rule": "entry files", "reason": "entry", "edge": {"from": "tests/main_test.zig", "to": "src/main.zig", "kind": "test", "count": 1}},
-    {"rule": "named sources", "reason": "missing", "path": "src/root.zig"},
-    {"rule": "cycles", "reason": "cycle", "edge": {"from": "src/model.zig", "to": "src/store.zig", "kind": "type_only", "count": 1}},
-    {"rule": "reached docs", "reason": "unreached", "path": "docs/guide.md"}
+    {"rule": "lang is a leaf", "reason": "forbidden", "severity": "error", "edge": {"from": "src/lang/c.zig", "to": "src/store.zig", "kind": "import", "count": 1}},
+    {"rule": "main reaches no model", "reason": "forbidden", "severity": "error", "edge": {"from": "src/main.zig", "to": "src/store.zig", "kind": "import", "count": 2}, "path": "src/model.zig", "chain": ["src/main.zig", "src/store.zig", "src/model.zig"]},
+    {"rule": "entry files", "reason": "entry", "severity": "error", "edge": {"from": "tests/main_test.zig", "to": "src/main.zig", "kind": "test", "count": 1}},
+    {"rule": "named sources", "reason": "missing", "severity": "error", "path": "src/root.zig"},
+    {"rule": "cycles", "reason": "cycle", "severity": "error", "edge": {"from": "src/model.zig", "to": "src/store.zig", "kind": "type_only", "count": 1}},
+    {"rule": "reached docs", "reason": "unreached", "severity": "error", "path": "docs/guide.md"}
   ]
 }

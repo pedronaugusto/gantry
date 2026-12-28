@@ -6,6 +6,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `because` and `severity` on every rule type of `gantry.rules`, and `because` on `rules.Allow`: why the rule is there, and whether its findings are an `error` (as before), a `warning` or a `note` (`rules.Severity`). A `rules.Violation` carries both, `report.json` writes them, and `report.sarif` gives the severity as the level and the reason as the rule's description.
+- `rules.Findings.count`: how many findings weigh a severity or more.
+
 ## [0.6.0] - 2026-12-25
 
 ### Breaking

@@ -5,6 +5,9 @@ const sweep = @import("sweep");
 const t = @import("../types.zig");
 const patterns_module = @import("patterns.zig");
 
+/// How much a finding weighs, on SARIF's scale. `check` reports every finding
+/// alike; what fails a build is the caller's word (`Findings.count`).
+pub const Severity = enum { note, warning, @"error" };
 pub const Layer = struct { name: []const u8, patterns: []const []const u8 };
 pub const OrderedLayers = struct {
     name: []const u8,
@@ -17,6 +20,9 @@ pub const OrderedLayers = struct {
     /// chains reaches through unlayered files alone, the shortest such
     /// chain. A chain through another layered file is that file's.
     transitive: bool = false,
+    /// Why the rule is there, for whoever meets its finding.
+    because: []const u8 = "",
+    severity: Severity = .@"error",
 };
 pub const EdgeRule = struct {
     name: []const u8,
@@ -30,6 +36,9 @@ pub const EdgeRule = struct {
     /// takes its edges out of the chains. `nothing_imports` is already
     /// transitive: every chain into a file ends in an edge into it.
     transitive: bool = false,
+    /// Why the rule is there, for whoever meets its finding.
+    because: []const u8 = "",
+    severity: Severity = .@"error",
 };
 /// Files that must be reachable: every file matching `files` that no
 /// chain from an entry reaches, and that is no entry itself, reports.
@@ -41,10 +50,20 @@ pub const Reachable = struct {
     files: []const u8 = "**",
     /// The edges chains follow; null follows every kind.
     kind: ?t.Kind = null,
+    /// Why the rule is there, for whoever meets its finding.
+    because: []const u8 = "",
+    severity: Severity = .@"error",
 };
 /// An allowance exempts an edge from just the named rule. It cannot waive
 /// cycles or required paths. A layer name here means OrderedLayers.name.
-pub const Allow = struct { rule: []const u8, from: []const u8 = "**", to: []const u8 = "**", kind: ?t.Kind = null };
+pub const Allow = struct {
+    rule: []const u8,
+    from: []const u8 = "**",
+    to: []const u8 = "**",
+    kind: ?t.Kind = null,
+    /// Why the edge may stay.
+    because: []const u8 = "",
+};
 pub const ReferenceRule = struct {
     name: []const u8,
     from: []const u8 = "**",
@@ -59,8 +78,17 @@ pub const ReferenceRule = struct {
     kind: ?t.Kind = null,
     except_targets: []const []const u8 = &.{},
     except_from: []const []const u8 = &.{},
+    /// Why the rule is there, for whoever meets its finding.
+    because: []const u8 = "",
+    severity: Severity = .@"error",
 };
-pub const Required = struct { name: []const u8, paths: []const []const u8 };
+pub const Required = struct {
+    name: []const u8,
+    paths: []const []const u8,
+    /// Why the rule is there, for whoever meets its finding.
+    because: []const u8 = "",
+    severity: Severity = .@"error",
+};
 /// Tokens only their owners may spell: identifiers, or the values of
 /// string literals after their escapes. Comments and character literals
 /// never match. Each of `tokens` is exact, or a pattern where `*` matches
@@ -75,6 +103,9 @@ pub const TokenRule = struct {
     sequences: []const []const []const u8 = &.{},
     /// Path patterns, as layers use them, of the files that may spell them.
     owners: []const []const u8 = &.{},
+    /// Why the rule is there, for whoever meets its finding.
+    because: []const u8 = "",
+    severity: Severity = .@"error",
 
     /// Whether one of `tokens` matches `text`.
     pub fn names(r: TokenRule, text: []const u8) sweep.PatternError!bool {
@@ -102,6 +133,10 @@ pub const DependencyRule = struct {
     /// .package = "PyYAML" }`, `.{ .import = "com.google.common", .package
     /// = "com.google.guava:guava" }`.
     names: []const Name = &.{},
+    /// Why the rule is there, for whoever meets its finding.
+    because: []const u8 = "",
+    severity: Severity = .@"error",
+
     pub const Name = struct { import: []const u8, package: []const u8 };
 };
 pub const Rules = struct {
@@ -128,6 +163,9 @@ pub const Rules = struct {
 pub const Violation = struct {
     rule: []const u8,
     reason: Reason,
+    /// Its rule's severity, and its rule's reason for being, empty for none.
+    severity: Severity = .@"error",
+    because: []const u8 = "",
     /// The edge a direct rule restricts, or a chain's first edge.
     edge: ?*const t.Edge = null,
     /// A restricted reference, or an undeclared import.
@@ -180,6 +218,13 @@ pub const Findings = struct {
     pub fn items(f: *const Findings) []const Violation {
         return f.list;
     }
+    /// How many weigh `severity` or more: `count(.@"error") > 0` is what
+    /// fails a build that lets warnings pass.
+    pub fn count(f: *const Findings, severity: Severity) usize {
+        var n: usize = 0;
+        for (f.list) |v| n += @intFromBool(@backingInt(v.severity) >= @backingInt(severity));
+        return n;
+    }
     pub fn deinit(f: *Findings) void {
         f.gpa.free(f.chains);
         f.gpa.free(f.list);
@@ -198,10 +243,18 @@ pub const Collector = struct {
     chains: std.ArrayList([]const u8) = .empty,
     /// Where each chain lies in `chains`, by finding.
     spans: std.ArrayList(struct { finding: usize, start: usize, len: usize }) = .empty,
-    pub fn appendChain(f: *Collector, v: Violation, paths: []const []const u8, nodes: []const u32) !void {
+    /// A finding of `rule`, any rule type of `Rules`, on `evidence`: the
+    /// fields of a `Violation` that point at what it found.
+    pub fn append(f: *Collector, rule: anytype, reason: Violation.Reason, evidence: anytype) error{OutOfMemory}!void {
+        var v: Violation = .{ .rule = rule.name, .reason = reason, .severity = rule.severity, .because = rule.because };
+        inline for (@typeInfo(@TypeOf(evidence)).@"struct".field_names) |name| @field(v, name) = @field(evidence, name);
+        try f.items.append(f.gpa, v);
+    }
+    /// `append`, with the paths at `nodes` as the finding's chain.
+    pub fn appendChain(f: *Collector, rule: anytype, reason: Violation.Reason, evidence: anytype, paths: []const []const u8, nodes: []const u32) error{OutOfMemory}!void {
         try f.spans.append(f.gpa, .{ .finding = f.items.items.len, .start = f.chains.items.len, .len = nodes.len });
         for (nodes) |node| try f.chains.append(f.gpa, paths[node]);
-        try f.items.append(f.gpa, v);
+        try f.append(rule, reason, evidence);
     }
     pub fn finish(f: *Collector) error{OutOfMemory}!Findings {
         const block = try f.chains.toOwnedSlice(f.gpa);

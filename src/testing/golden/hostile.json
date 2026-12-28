@@ -20,7 +20,7 @@
     {"from": "ünï/cödé.zig", "to": "a b/#hash&<tag>`tick`.zig", "kind": "import", "count": 1}
   ],
   "findings": [
-    {"rule": "rule \"quoted\"\nsecond line", "reason": "forbidden", "edge": {"from": "pct%20.zig", "to": "q\"uote.zig", "kind": "import", "count": 1}},
-    {"rule": "named", "reason": "missing", "path": "missing \"x\".zig"}
+    {"rule": "rule \"quoted\"\nsecond line", "reason": "forbidden", "severity": "error", "edge": {"from": "pct%20.zig", "to": "q\"uote.zig", "kind": "import", "count": 1}},
+    {"rule": "named", "reason": "missing", "severity": "error", "path": "missing \"x\".zig"}
   ]
 }

@@ -1,6 +1,8 @@
 //! Public rule data and checking over an owned graph.
 const data = @import("rules/data.zig");
 const patterns = @import("rules/patterns.zig");
+/// How much a rule's findings weigh: `note`, `warning` or `error`.
+pub const Severity = data.Severity;
 /// A named set of path patterns in an ordered layer rule.
 pub const Layer = data.Layer;
 /// Layers lowest first: a file may import its own layer or lower ones.

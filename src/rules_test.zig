@@ -369,3 +369,31 @@ test "public compiled globs own keys and share the one-shot dialect" {
     try std.testing.expectError(error.InvalidPattern, globs.sequence(&.{}));
     try std.testing.expectError(error.InvalidPattern, globs.sequence(&.{"io . async"}));
 }
+
+test "a finding carries its rule's severity and reason, and counts by severity" {
+    var graph = try g.Graph.fromEdges(a, &.{ "app/a", "db/b", "ui/c" }, &.{
+        .{ .from = "app/a", .to = "db/b" },
+        .{ .from = "ui/c", .to = "db/b" },
+        .{ .from = "ui/c", .to = "app/a" },
+    });
+    defer graph.deinit();
+    var findings = try graph.check(a, .{
+        .forbidden = &.{
+            .{ .name = "ui to db", .from = "ui/**", .to = "db/**", .because = "the ui asks the app", .severity = .warning },
+            .{ .name = "ui to db by any way", .from = "ui/**", .to = "db/**", .transitive = true, .because = "as above", .severity = .note },
+        },
+        .required = &.{.{ .name = "readme", .paths = &.{"README.md"} }},
+    });
+    defer findings.deinit();
+    const items = findings.items();
+    try eq(3, items.len);
+    try eq(.warning, items[0].severity);
+    try std.testing.expectEqualStrings("the ui asks the app", items[0].because);
+    try eq(.note, items[1].severity);
+    try std.testing.expectEqualStrings("as above", items[1].because);
+    try eq(.@"error", items[2].severity);
+    try std.testing.expectEqualStrings("", items[2].because);
+    try eq(1, findings.count(.@"error"));
+    try eq(2, findings.count(.warning));
+    try eq(3, findings.count(.note));
+}

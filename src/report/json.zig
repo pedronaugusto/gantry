@@ -59,8 +59,9 @@ fn body(w: *Writer, s: []const u8) Writer.Error!void {
 ///     {"format": "gantry", "version": 1,
 ///      "nodes": [{"path"}],
 ///      "edges": [{"from", "to", "kind", "count"}],
-///      "findings": [{"rule", "reason", "edge"?, "reference"?, "token"?,
-///                    "path"?, "dependency"?, "package"?, "chain"?}]}
+///      "findings": [{"rule", "reason", "severity", "because"?, "edge"?,
+///                    "reference"?, "token"?, "path"?, "dependency"?,
+///                    "package"?, "chain"?}]}
 ///
 /// Nodes and edges are in the graph's order (by path, then target and
 /// kind), findings in the order given. A finding carries only the fields
@@ -86,7 +87,11 @@ pub fn json(w: *Writer, graph: *const Graph, findings: []const Violation) Writer
     for (findings, 0..) |f, i| {
         try w.writeAll(if (i == 0) "\n    {\"rule\": " else ",\n    {\"rule\": ");
         try string(w, f.rule);
-        try w.print(", \"reason\": \"{s}\"", .{@tagName(f.reason)});
+        try w.print(", \"reason\": \"{s}\", \"severity\": \"{s}\"", .{ @tagName(f.reason), @tagName(f.severity) });
+        if (f.because.len > 0) {
+            try w.writeAll(", \"because\": ");
+            try string(w, f.because);
+        }
         if (f.edge) |e| {
             try w.writeAll(", \"edge\": ");
             try edge(w, e.*);
@@ -156,8 +161,8 @@ pub const SarifOptions = struct {
 
 /// Findings as a SARIF 2.1.0 log of one run, for GitHub code scanning and
 /// other SARIF readers. Each rule name is a rule id, listed once in name
-/// order; each finding is an `error` result at the file it is about, in
-/// the order given. Edge, path and declaration findings are about a whole
+/// order with its `because` as its description; each finding is a result of
+/// its severity at the file it is about, in the order given. Edge, path and declaration findings are about a whole
 /// file. Without a reader (`read` null, `context` `{}`) only a token
 /// finding has a line. With `read(scratch, io, context, path)` as `scan`
 /// takes it, each file a reference or token finding names is read once to
@@ -222,17 +227,36 @@ fn locate(gpa: std.mem.Allocator, io: std.Io, findings: []const Violation, conte
 
 const Position = struct { line: usize, column: ?usize = null };
 
-fn writeSarif(gpa: std.mem.Allocator, w: *Writer, findings: []const Violation, positions: []const ?Position, options: SarifOptions) !void {
-    const names = try gpa.alloc([]const u8, findings.len);
-    defer gpa.free(names);
-    for (findings, names) |f, *n| n.* = f.rule;
-    std.mem.sort([]const u8, names, {}, t.stringsLess);
+/// A rule as SARIF lists it, once however many rules share its name: at the
+/// heaviest severity a finding of it has, for the first reason one gives.
+const Rule = struct { id: []const u8, severity: data_module.Severity, because: []const u8 };
+
+/// The rules `findings` name, in name order, in the front of `all`.
+fn ruleSet(findings: []const Violation, all: []Rule) []const Rule {
+    for (findings, all) |f, *rule| rule.* = .{ .id = f.rule, .severity = f.severity, .because = f.because };
+    std.mem.sort(Rule, all, {}, struct {
+        fn less(_: void, x: Rule, y: Rule) bool {
+            return std.mem.order(u8, x.id, y.id) == .lt;
+        }
+    }.less);
     var count: usize = 0;
-    for (names) |n| if (count == 0 or !std.mem.eql(u8, names[count - 1], n)) {
-        names[count] = n;
-        count += 1;
-    };
-    const ids = names[0..count];
+    for (all) |rule| {
+        if (count == 0 or !std.mem.eql(u8, all[count - 1].id, rule.id)) {
+            all[count] = rule;
+            count += 1;
+            continue;
+        }
+        const kept = &all[count - 1];
+        if (@backingInt(rule.severity) > @backingInt(kept.severity)) kept.severity = rule.severity;
+        if (kept.because.len == 0) kept.because = rule.because;
+    }
+    return all[0..count];
+}
+
+fn writeSarif(gpa: std.mem.Allocator, w: *Writer, findings: []const Violation, positions: []const ?Position, options: SarifOptions) !void {
+    const all = try gpa.alloc(Rule, findings.len);
+    defer gpa.free(all);
+    const rules = ruleSet(findings, all);
 
     try w.writeAll(
         \\{
@@ -246,12 +270,17 @@ fn writeSarif(gpa: std.mem.Allocator, w: *Writer, findings: []const Violation, p
         \\          "informationUri": "https://github.com/pedronaugusto/gantry",
         \\          "rules": [
     );
-    for (ids, 0..) |id, i| {
+    for (rules, 0..) |rule, i| {
         try w.writeAll(if (i == 0) "\n            {\"id\": " else ",\n            {\"id\": ");
-        try string(w, id);
-        try w.writeAll(", \"defaultConfiguration\": {\"level\": \"error\"}}");
+        try string(w, rule.id);
+        if (rule.because.len > 0) {
+            try w.writeAll(", \"fullDescription\": {\"text\": ");
+            try string(w, rule.because);
+            try w.writeByte('}');
+        }
+        try w.print(", \"defaultConfiguration\": {{\"level\": \"{s}\"}}}}", .{@tagName(rule.severity)});
     }
-    try w.writeAll(if (ids.len == 0) "]\n" else "\n          ]\n");
+    try w.writeAll(if (rules.len == 0) "]\n" else "\n          ]\n");
     try w.writeAll(
         \\        }
         \\      },
@@ -259,14 +288,14 @@ fn writeSarif(gpa: std.mem.Allocator, w: *Writer, findings: []const Violation, p
         \\      "results": [
     );
     for (findings, positions, 0..) |f, position, i| {
-        const index = std.sort.lowerBound([]const u8, ids, f.rule, struct {
-            fn order(key: []const u8, item: []const u8) std.math.Order {
-                return std.mem.order(u8, key, item);
+        const index = std.sort.lowerBound(Rule, rules, f.rule, struct {
+            fn order(key: []const u8, item: Rule) std.math.Order {
+                return std.mem.order(u8, key, item.id);
             }
         }.order);
         try w.writeAll(if (i == 0) "\n        {\"ruleId\": " else ",\n        {\"ruleId\": ");
         try string(w, f.rule);
-        try w.print(", \"ruleIndex\": {d}, \"level\": \"error\", \"message\": {{\"text\": \"", .{index});
+        try w.print(", \"ruleIndex\": {d}, \"level\": \"{s}\", \"message\": {{\"text\": \"", .{ index, @tagName(f.severity) });
         try message(w, f);
         try w.writeAll("\"}, \"locations\": [{\"physicalLocation\": {\"artifactLocation\": {\"uri\": \"");
         try uri(w, options.uri_prefix);

@@ -336,3 +336,25 @@ test "the SARIF check refuses a document the 2.1.0 schema refuses" {
         "{\"version\":\"2.1.0\",\"runs\":[{\"tool\":{\"driver\":{\"name\":\"x\"}},\"results\":[{\"message\":{}}]}]}",
     }) |bad| try std.testing.expectError(error.SchemaViolation, formats.sarif(a, bad, schema));
 }
+
+test "json and sarif give a finding its severity and its rule's reason" {
+    var graph = try g.Graph.fromEdges(a, &.{ "a.zig", "b.zig" }, &.{.{ .from = "a.zig", .to = "b.zig" }});
+    defer graph.deinit();
+    // Two rules of one name: SARIF lists them once, at the heavier severity.
+    const findings = [_]g.rules.Violation{
+        .{ .rule = "r", .reason = .forbidden, .edge = &graph.edges()[0], .severity = .note },
+        .{ .rule = "r", .reason = .forbidden, .edge = &graph.edges()[0], .severity = .warning, .because = "b is \"private\"" },
+    };
+    var out: std.Io.Writer.Allocating = .init(a);
+    defer out.deinit();
+    try report.sarif(a, std.testing.io, &out.writer, &findings, {}, null, .{});
+    try formats.sarif(a, out.written(), @embedFile("sarif_schema"));
+    try eq(1, std.mem.count(u8, out.written(), "{\"id\": \"r\", \"fullDescription\": {\"text\": \"b is \\\"private\\\"\"}, \"defaultConfiguration\": {\"level\": \"warning\"}}"));
+    try eq(1, std.mem.count(u8, out.written(), "\"ruleIndex\": 0, \"level\": \"note\""));
+    try eq(1, std.mem.count(u8, out.written(), "\"ruleIndex\": 0, \"level\": \"warning\""));
+    out.clearRetainingCapacity();
+    try report.json(&out.writer, &graph, &findings);
+    try formats.json(a, out.written());
+    try eq(1, std.mem.count(u8, out.written(), "\"severity\": \"note\", \"edge\""));
+    try eq(1, std.mem.count(u8, out.written(), "\"severity\": \"warning\", \"because\": \"b is \\\"private\\\"\", \"edge\""));
+}

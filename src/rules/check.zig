@@ -103,7 +103,7 @@ pub fn check(comptime dependencies: type, gpa: std.mem.Allocator, g: anytype, ru
             if (walks == null) walks = try .init(arena, g.paths(), g.edges());
             try walks.?.layers(&out, g.edges(), c, &layering);
         } else for (g.edges()) |*e| {
-            if (try layering.layer(arena, e.to) > try layering.layer(arena, e.from) and !c.allowed(r.name, e.*)) try out.items.append(out.gpa, .{ .rule = r.name, .reason = .upward, .edge = e });
+            if (try layering.layer(arena, e.to) > try layering.layer(arena, e.from) and !c.allowed(r.name, e.*)) try out.append(r, .upward, .{ .edge = e });
         }
     }
     for (rules.forbidden) |r| {
@@ -115,13 +115,13 @@ pub fn check(comptime dependencies: type, gpa: std.mem.Allocator, g: anytype, ru
         const from = try globs.get(.path, r.from);
         const to = try globs.get(.path, r.to);
         for (g.edges()) |*e| {
-            if ((r.kind == null or r.kind.? == e.kind) and from.matches(e.from) and to.matches(e.to) and !c.allowed(r.name, e.*)) try out.items.append(out.gpa, .{ .rule = r.name, .reason = .forbidden, .edge = e });
+            if ((r.kind == null or r.kind.? == e.kind) and from.matches(e.from) and to.matches(e.to) and !c.allowed(r.name, e.*)) try out.append(r, .forbidden, .{ .edge = e });
         }
     }
     for (rules.nothing_imports) |r| {
         const to = try globs.get(.path, r.to);
         for (g.edges()) |*e| {
-            if ((r.kind == null or r.kind.? == e.kind) and to.matches(e.to) and !c.allowed(r.name, e.*)) try out.items.append(out.gpa, .{ .rule = r.name, .reason = .entry, .edge = e });
+            if ((r.kind == null or r.kind.? == e.kind) and to.matches(e.to) and !c.allowed(r.name, e.*)) try out.append(r, .entry, .{ .edge = e });
         }
     }
     for (rules.references) |r| try references(gpa, &globs, g, r, &out);
@@ -136,11 +136,11 @@ pub fn check(comptime dependencies: type, gpa: std.mem.Allocator, g: anytype, ru
                     if (sequenceMatches(sequence, token.parts)) break;
                 } else continue;
             } else if (token.kind != r.kind or !anyOf(tokens, token.text)) continue;
-            if (!anyOf(owners, token.path)) try out.items.append(out.gpa, .{ .rule = r.name, .reason = .token, .token = token });
+            if (!anyOf(owners, token.path)) try out.append(r, .token, .{ .token = token });
         }
     }
     for (rules.required) |r| for (r.paths) |path| if (!g.contains(path)) {
-        try out.items.append(out.gpa, .{ .rule = r.name, .reason = .missing, .path = path });
+        try out.append(r, .missing, .{ .path = path });
     };
     if (rules.no_cycles) |name| {
         var analysis = try g.analyze(gpa);
@@ -189,7 +189,7 @@ fn references(gpa: std.mem.Allocator, globs: *Globs, g: anytype, r: data.Referen
             if (ref.member == null or !(try globs.get(.path, member)).matches(ref.member.?)) continue;
         } else if (ref.member != null) continue;
         if (anyOf(except_targets, target_name) or anyOf(except_from, ref.from)) continue;
-        try out.items.append(out.gpa, .{ .rule = r.name, .reason = .reference, .reference = ref });
+        try out.append(r, .reference, .{ .reference = ref });
     }
 }
 /// The graph as adjacency arrays labelled by edge index, for the rules
@@ -231,7 +231,7 @@ const Walks = struct {
         for (w.paths, 0..) |path, v| if (from.matches(path)) {
             nodes.clearRetainingCapacity();
             const first = try walk.chain(w.arena, w.forward, dist, filter, @intCast(v), &nodes) orelse continue;
-            try out.appendChain(.{ .rule = r.name, .reason = .forbidden, .edge = &edges[first], .path = w.paths[nodes.items[nodes.items.len - 1]] }, w.paths, nodes.items);
+            try out.appendChain(r, .forbidden, .{ .edge = &edges[first], .path = w.paths[nodes.items[nodes.items.len - 1]] }, w.paths, nodes.items);
         };
     }
     fn layers(w: Walks, out: *Collector, edges: []const t.Edge, c: Context, layering: *const Layering) !void {
@@ -256,7 +256,7 @@ const Walks = struct {
         for (place, 0..) |at, v| if (at) |low| for (low + 1..r.layers.len) |j| {
             nodes.clearRetainingCapacity();
             const first = try walk.chain(w.arena, w.forward, dist[j], filter, @intCast(v), &nodes) orelse continue;
-            try out.appendChain(.{ .rule = r.name, .reason = .upward, .edge = &edges[first], .path = w.paths[nodes.items[nodes.items.len - 1]] }, w.paths, nodes.items);
+            try out.appendChain(r, .upward, .{ .edge = &edges[first], .path = w.paths[nodes.items[nodes.items.len - 1]] }, w.paths, nodes.items);
         };
     }
     fn unreached(w: Walks, out: *Collector, edges: []const t.Edge, c: Context, r: data.Reachable) !void {
@@ -279,7 +279,7 @@ const Walks = struct {
                 try queue.append(w.arena, next);
             }
         }
-        for (w.paths, marks) |path, mark| if (!mark and files.matches(path)) try out.items.append(out.gpa, .{ .rule = r.name, .reason = .unreached, .path = path });
+        for (w.paths, marks) |path, mark| if (!mark and files.matches(path)) try out.append(r, .unreached, .{ .path = path });
     }
 };
 fn sequenceMatches(patterns: []const *const sweep.Pattern, parts: []const []const u8) bool {
