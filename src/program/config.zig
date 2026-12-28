@@ -203,7 +203,9 @@ const Faults = struct {
             try f.add(&.{ .{ .field = "ordered" }, .{ .index = i }, .{ .field = "default_layer" } }, "no such layer; the first is 0 and the rule has {d}", .{rule.layers.len});
         }
         if (try rules_module.refused(f.arena, rules)) |refusal| {
-            try f.at(refusal.pattern, "rule '{f}' has a pattern that is {s}", .{ shown(refusal.rule), complaint(refusal.cause) });
+            // An empty sequence has no text to be found by: its rule's name has.
+            const text = if (refusal.pattern.len > 0) refusal.pattern else refusal.rule;
+            try f.at(text, "rule '{f}' has a pattern that is {s}", .{ shown(refusal.rule), complaint(refusal.cause) });
         }
         if (c.dependencies.len > 0 and !c.scan.manifests) {
             try f.add(&.{ .{ .field = "scan" }, .{ .field = "manifests" } }, "false, and the rules of `dependencies` are about manifests", .{});

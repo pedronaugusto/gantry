@@ -193,6 +193,8 @@ test "a pattern, an allowance and a table that cannot hold are named where they 
         \\]
         \\
     , "gantry.toml:4:47: ordered[0].layers[0].patterns[1]: rule 'layers' has a pattern that is not well formed: a `[` needs its `]`, a `\\` something after it, and a sequence its parts\n");
+    // A sequence with nothing in it is named by its rule.
+    try expectRefused("[[tokens]]\nname = \"calls\"\nsequences = [[]]\n", "gantry.toml:2:8: tokens[0].name: rule 'calls' has a pattern that is not well formed: a `[` needs its `]`, a `\\` something after it, and a sequence its parts\n");
     try expectRefused("[files]\nexclude = [\"a\", \"[\"]\n", "gantry.toml:2:17: files.exclude[1]: a pattern that is not well formed: a `[` needs its `]`, a `\\` something after it, and a sequence its parts\n");
     try expectRefused(
         \\[[cycles]]
