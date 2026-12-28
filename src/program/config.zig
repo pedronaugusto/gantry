@@ -212,7 +212,12 @@ const Faults = struct {
         };
     }
     fn checked(f: *Faults, text: []const u8) error{ WriteFailed, OutOfMemory }!void {
-        _ = rules_module.matches(text, "") catch |cause| try f.at(text, "a pattern that is {s}", .{complaint(cause)});
+        // Compiled as the run compiles it, so one the run takes is not refused here.
+        var globs: rules_module.Globs = .{ .arena = f.arena };
+        _ = globs.get(.path, text) catch |cause| switch (cause) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.InvalidPattern, error.PatternTooLong => |refusal| return f.at(text, "a pattern that is {s}", .{complaint(refusal)}),
+        };
     }
 };
 

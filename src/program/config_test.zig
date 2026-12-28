@@ -216,6 +216,17 @@ test "a pattern, an allowance and a table that cannot hold are named where they 
     try expectRefused("[scan]\nmanifests = false\n[[dependencies]]\nname = \"d\"\n", "gantry.toml:2:13: scan.manifests: false, and the rules of `dependencies` are about manifests\n");
 }
 
+test "a pattern the run takes is not refused for its length" {
+    var arena: std.heap.ArenaAllocator = .init(a);
+    defer arena.deinit();
+    var errors: std.Io.Writer.Allocating = .init(a);
+    defer errors.deinit();
+    const long: [2000]u8 = @splat('a');
+    const source = try arena.allocator().print("[files]\nexclude = [\"{s}\"]\n", .{&long});
+    const loaded = try config_module.read(arena.allocator(), "gantry.toml", source, &errors.writer);
+    try eq(long.len, loaded.config.files.exclude[0].len);
+}
+
 test "a value's place is found by the way to it, in tables written in any form" {
     var arena: std.heap.ArenaAllocator = .init(a);
     defer arena.deinit();
