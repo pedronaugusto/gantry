@@ -23,6 +23,8 @@ pub const Graph = enum(usize) {
     pub const FromEdgesError = store.FromEdgesError;
     /// What `aggregate` fails with.
     pub const AggregateError = store.AggregateError;
+    /// What `neighbours` fails with: a pattern sweep refuses, or memory.
+    pub const NeighboursError = store.NeighboursError;
 
     pub fn init(gpa: std.mem.Allocator, node_paths: []const []const u8) InitError!Graph {
         return store.owner(Graph, try store.init(gpa, node_paths));
@@ -84,6 +86,14 @@ pub const Graph = enum(usize) {
     /// Directory self edges are retained as coupling within a directory.
     pub fn aggregate(g: *const Graph, gpa: std.mem.Allocator, depth: usize) AggregateError!Graph {
         return store.owner(Graph, try store.get(g.*).aggregate(gpa, depth));
+    }
+    /// The files one of `patterns` matches and those within `steps` edges of one,
+    /// what they depend on and what depends on them, with the edges on the way: what
+    /// to draw of a graph too large to look at whole. No steps are those files
+    /// alone, and patterns that match none give an empty graph. The result is
+    /// independent of this graph, as `aggregate`'s is, and has no references.
+    pub fn neighbours(g: *const Graph, gpa: std.mem.Allocator, patterns: []const []const u8, steps: usize) NeighboursError!Graph {
+        return store.owner(Graph, try store.get(g.*).neighbours(gpa, patterns, steps));
     }
     /// Analysis owns its results independently of the graph.
     pub fn analyze(g: *const Graph, gpa: std.mem.Allocator) std.mem.Allocator.Error!analysis_module.Analysis {

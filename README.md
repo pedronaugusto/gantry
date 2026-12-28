@@ -385,7 +385,9 @@ Drawings list nodes in path order, then edges in the graph's order. `cluster` is
 Edge kinds are styles: `import` solid, `type_only` dashed, `dynamic` dotted, `test` with a
 hollow head, `link` and `asset` broken with their own heads; Mermaid labels every kind but
 `import`. The findings in `options.findings` are drawn red: the nodes they name, their
-edges and every edge along a chain. For directories as nodes, draw `graph.aggregate(depth)`.
+edges and every edge along a chain. For directories as nodes, draw `graph.aggregate(depth)`,
+and for one part of a graph `graph.neighbours(gpa, &.{"src/store.zig"}, 1)`: the files a
+pattern matches with those within some edges of them, either way.
 Mermaid refuses more than 500 edges by default.
 
 Text and Markdown say the same of a finding:

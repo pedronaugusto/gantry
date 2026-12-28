@@ -295,3 +295,70 @@ test "scan retains large recovered operands within a bounded allocator" {
     for (graph.references()[0].name) |byte| try eq(@as(u8, 'x'), byte);
     try expect(!graph.references()[0].resolved);
 }
+
+test "neighbours keep the files within some steps either way and the edges on the way" {
+    // top -> user -> hub -> dep -> deep, user -> dep, other -> deep, hub -> hub.
+    var graph = try g.Graph.fromEdges(a, &.{ "deep", "dep", "hub", "other", "top", "user", "zone" }, &.{
+        .{ .from = "top", .to = "user" },
+        .{ .from = "user", .to = "hub", .count = .fromRaw(3), .at = .{ .offset = 5, .line = 2, .column = 1 } },
+        .{ .from = "hub", .to = "dep" },
+        .{ .from = "hub", .to = "hub" },
+        .{ .from = "dep", .to = "deep" },
+        .{ .from = "user", .to = "dep" },
+        .{ .from = "other", .to = "deep" },
+    });
+    defer graph.deinit();
+    const Edge = [2][]const u8;
+    const cases = [_]struct { patterns: []const []const u8, steps: usize, paths: []const []const u8, edges: []const Edge }{
+        .{ .patterns = &.{"hub"}, .steps = 0, .paths = &.{"hub"}, .edges = &.{} },
+        // user -> dep is on no step of one from hub.
+        .{ .patterns = &.{"hub"}, .steps = 1, .paths = &.{ "dep", "hub", "user" }, .edges = &.{ .{ "hub", "dep" }, .{ "hub", "hub" }, .{ "user", "hub" } } },
+        .{ .patterns = &.{"hub"}, .steps = 2, .paths = &.{ "deep", "dep", "hub", "top", "user" }, .edges = &.{ .{ "dep", "deep" }, .{ "hub", "dep" }, .{ "hub", "hub" }, .{ "top", "user" }, .{ "user", "hub" } } },
+        .{ .patterns = &.{ "top", "zone" }, .steps = 1, .paths = &.{ "top", "user", "zone" }, .edges = &.{.{ "top", "user" }} },
+        .{ .patterns = &.{"**"}, .steps = std.math.maxInt(usize), .paths = graph.paths(), .edges = &.{ .{ "dep", "deep" }, .{ "hub", "dep" }, .{ "hub", "hub" }, .{ "other", "deep" }, .{ "top", "user" }, .{ "user", "dep" }, .{ "user", "hub" } } },
+        .{ .patterns = &.{"none/**"}, .steps = 9, .paths = &.{}, .edges = &.{} },
+        .{ .patterns = &.{}, .steps = 9, .paths = &.{}, .edges = &.{} },
+    };
+    for (cases) |case| {
+        var near = try graph.neighbours(a, case.patterns, case.steps);
+        defer near.deinit();
+        try eq(case.paths.len, near.paths().len);
+        for (case.paths, near.paths()) |want, path| {
+            try std.testing.expectEqualStrings(want, path);
+            try std.testing.expect(near.contains(path));
+        }
+        try eq(case.edges.len, near.edges().len);
+        for (case.edges, near.edges()) |want, got| {
+            try std.testing.expectEqualStrings(want[0], got.from);
+            try std.testing.expectEqualStrings(want[1], got.to);
+        }
+    }
+    var near = try graph.neighbours(a, &.{"hub"}, 1);
+    defer near.deinit();
+    try f.edge(&near, "user", "hub", .import, 3);
+    try eq(2, near.edges()[2].at.?.line);
+    try std.testing.expectError(error.InvalidPattern, graph.neighbours(a, &.{"["}, 1));
+}
+
+fn neighbourAllocations(alloc: std.mem.Allocator, graph: *const g.Graph) !void {
+    var near = try graph.neighbours(alloc, &.{"b*"}, 1);
+    defer near.deinit();
+    var dirs = try near.aggregate(alloc, 1);
+    defer dirs.deinit();
+}
+
+test "neighbours and an aggregate of them release everything when memory runs out" {
+    var graph = try (f.Fixture{ .items = &.{
+        .{ .path = "a.zig", .text = "const b = @import(\"b.zig\"); const x = @import(name);" },
+        .{ .path = "b.zig", .text = "const c = @import(\"c.zig\"); const x = @import(name);" },
+        .{ .path = "c.zig", .text = "const d = @import(\"d.zig\");" },
+        .{ .path = "d.zig", .text = "const x = @import(name);" },
+    } }).scan(a, .{});
+    defer graph.deinit();
+    try eq(3, graph.unsupported().len);
+    var near = try graph.neighbours(a, &.{"b*"}, 1);
+    defer near.deinit();
+    // d.zig is two steps off, and its import that could not be read with it.
+    try eq(2, near.unsupported().len);
+    try f.checkAllAllocationFailures(neighbourAllocations, .{&graph});
+}

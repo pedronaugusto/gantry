@@ -28,6 +28,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `rules.MustImport` in `Rules.must_import`: files that must import a file of `to` or name one of `targets`, directly or by a chain.
 - `rules.Limit` in `Rules.limits`: the least and most files that may import a file, and the most it may import. `rules.Violation.measure` has the count and the limit it is outside of.
 - `report.text` and `report.markdown`: findings as lines and as a Markdown table, each with its place, severity, rule and reason. `report.sarif` says the same words.
+- `Graph.neighbours`: the files a pattern matches and those within some steps of them, either way, as a graph of its own, for a drawing of one part. `Graph.NeighboursError` is what it fails with.
 
 ### Changed
 

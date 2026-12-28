@@ -3,6 +3,8 @@ const data_module = @import("../rules/data.zig");
 const build_module = @import("../lang/go/build.zig");
 const diagnostic_module = @import("../scan/diagnostic.zig");
 const path_module = @import("../path.zig");
+const patterns_module = @import("../rules/patterns.zig");
+const reach_module = @import("../analysis/reach.zig");
 const std = @import("std");
 const aegis = @import("aegis");
 const t = @import("../types.zig");
@@ -35,6 +37,8 @@ pub const InitError = error{ InvalidPath, OutOfMemory };
 pub const FromEdgesError = error{ InvalidPath, UnknownPath, InvalidCount, CountOverflow, OutOfMemory };
 /// What aggregating a graph into directories fails with.
 pub const AggregateError = error{ InvalidPath, CountOverflow, OutOfMemory };
+/// What taking a graph's neighbourhood fails with: a pattern sweep refuses, or memory.
+pub const NeighboursError = error{ InvalidPattern, PatternTooLong, OutOfMemory };
 /// What coalescing pending scan edges fails with: more paths than a node position holds, or a count past `usize`.
 pub const CoalesceError = error{ CountOverflow, OutOfMemory };
 pub fn init(gpa: std.mem.Allocator, paths: []const []const u8) InitError!*Storage {
@@ -119,31 +123,80 @@ pub fn aggregate(g: *const Storage, gpa: std.mem.Allocator, depth: usize) Aggreg
     for (g.paths, paths) |path, *dest| dest.* = path_module.directory(path, depth);
     const edges = try a.alloc(t.Edge, g.edges.len);
     for (g.edges, edges) |edge, *dest| dest.* = .{ .from = path_module.directory(edge.from, depth), .to = path_module.directory(edge.to, depth), .kind = edge.kind, .count = edge.count };
-    // '.' is a graph node for the root, not a file path.
-    const result = try Storage.init(gpa, &.{});
-    errdefer result.deinit();
-    const ra = result.arena.allocator();
+    var seen: std.StringHashMapUnmanaged(void) = .empty;
     var list: std.ArrayList([]const u8) = .empty;
-    for (paths) |path| {
-        const key = try ra.dupe(u8, path);
-        const entry = try result.files.getOrPut(ra, key);
-        if (!entry.found_existing) try list.append(ra, key);
-    }
+    for (paths) |path| if (!(try seen.getOrPut(a, path)).found_existing) try list.append(a, path);
     std.mem.sort([]const u8, list.items, {}, t.stringsLess);
-    result.paths = try list.toOwnedSlice(ra);
-    const copied = try ra.alloc(t.Edge, edges.len);
-    for (edges, copied) |edge, *dest| {
+    return subgraph(gpa, list.items, try coalesce(edges), g.unsupported);
+}
+/// The files `patterns` match and those within `steps` edges of one, either way,
+/// with the edges those steps took.
+pub fn neighbours(g: *const Storage, gpa: std.mem.Allocator, patterns: []const []const u8, steps: usize) NeighboursError!*Storage {
+    var scratch: std.heap.ArenaAllocator = .init(gpa);
+    defer scratch.deinit();
+    const a = scratch.allocator();
+    const n = g.paths.len;
+    if (n >= std.math.maxInt(u32)) return error.OutOfMemory;
+    var globs: patterns_module.Globs = .{ .arena = a };
+    const compiled = try globs.list(.path, patterns);
+    var ids: std.StringHashMapUnmanaged(u32) = .empty;
+    try ids.ensureTotalCapacity(a, @intCast(n)); // safe: `n` was checked above.
+    const matched = try a.alloc(bool, n);
+    for (g.paths, matched, 0..) |path, *is, i| {
+        ids.putAssumeCapacity(path, @intCast(i)); // safe: `i` is below `n`.
+        is.* = patterns_module.anyOf(compiled, path);
+    }
+    const from = try a.alloc(u32, g.edges.len);
+    const to = try a.alloc(u32, g.edges.len);
+    for (g.edges, from, to) |edge, *v, *w| {
+        v.* = ids.get(edge.from).?;
+        w.* = ids.get(edge.to).?;
+    }
+    // Steps from a matched file to each it leads to, and from each that leads to one.
+    const down = try a.alloc(u32, n);
+    const up = try a.alloc(u32, n);
+    try reach_module.distances(a, try .init(a, n, from, to, false), matched, .{}, down);
+    try reach_module.distances(a, try .init(a, n, to, from, false), matched, .{}, up);
+    var paths: std.ArrayList([]const u8) = .empty;
+    const kept = try a.alloc(bool, n);
+    for (g.paths, down, up, kept) |path, d, u, *is| {
+        // `unreached` is the highest distance, and no path is that long.
+        is.* = @min(d, u) != reach_module.unreached and @min(d, u) <= steps;
+        if (is.*) try paths.append(a, path);
+    }
+    var edges: std.ArrayList(t.Edge) = .empty;
+    for (g.edges, from, to) |edge, v, w| if ((down[v] != reach_module.unreached and down[v] < steps) or (up[w] != reach_module.unreached and up[w] < steps)) try edges.append(a, edge);
+    var unsupported: std.ArrayList(t.UnsupportedReference) = .empty;
+    for (g.unsupported) |record| if (record.from) |file| if (ids.get(file)) |i| if (kept[i]) try unsupported.append(a, record);
+    return subgraph(gpa, paths.items, edges.items, unsupported.items);
+}
+/// A graph of its own of `paths`, sorted and each once, and `edges` among them,
+/// sorted and merged. A path here is any node's name: `.` is an aggregate's root.
+fn subgraph(gpa: std.mem.Allocator, paths: []const []const u8, edges: []const t.Edge, unsupported: []const t.UnsupportedReference) error{OutOfMemory}!*Storage {
+    const result = try gpa.create(Storage);
+    result.* = .{ .allocator = gpa, .arena = .init(gpa) };
+    errdefer result.deinit();
+    const a = result.arena.allocator();
+    const own_paths = try a.alloc([]const u8, paths.len);
+    try result.files.ensureTotalCapacity(a, aegis.int.cast(u32, paths.len) catch return error.OutOfMemory);
+    for (paths, own_paths) |path, *dest| {
+        dest.* = try a.dupe(u8, path);
+        result.files.putAssumeCapacity(dest.*, {});
+    }
+    const own_edges = try a.alloc(t.Edge, edges.len);
+    for (edges, own_edges) |edge, *dest| {
         dest.* = edge;
-        dest.from = try ra.dupe(u8, edge.from);
-        dest.to = try ra.dupe(u8, edge.to);
+        dest.from = result.files.getKey(edge.from).?;
+        dest.to = result.files.getKey(edge.to).?;
     }
-    const unsupported = try ra.alloc(t.UnsupportedReference, g.unsupported.len);
-    for (g.unsupported, unsupported) |record, *dest| {
+    const own_unsupported = try a.alloc(t.UnsupportedReference, unsupported.len);
+    for (unsupported, own_unsupported) |record, *dest| {
         dest.* = record;
-        if (record.from) |from| dest.from = try ra.dupe(u8, from);
+        if (record.from) |from| dest.from = try a.dupe(u8, from);
     }
-    result.unsupported = unsupported;
-    result.edges = try coalesce(copied);
+    result.paths = own_paths;
+    result.edges = own_edges;
+    result.unsupported = own_unsupported;
     return result;
 }
 /// Sorts and merges `edges` in place: the counts of one edge add up, and its
