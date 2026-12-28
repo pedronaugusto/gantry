@@ -9,6 +9,7 @@ pub const layers: []const gantry.rules.Layer = &.{
         "src/frontend.zig",
         "src/jsonc.zig",
         "src/lang/room.zig",
+        "src/lines.zig",
         "src/owned_slice.zig",
         "src/path.zig",
         "src/scan/diagnostic.zig",
@@ -19,8 +20,15 @@ pub const layers: []const gantry.rules.Layer = &.{
         "src/imports/State.zig",
         "src/lexer.zig",
         "src/analysis/reach.zig",
+        "src/analysis/cycle.zig",
         "src/resolve/path.zig",
+        "src/rules/allowances.zig",
+        "src/rules/chains.zig",
         "src/rules/check.zig",
+        "src/rules/data.zig",
+        "src/rules/files.zig",
+        "src/rules/groups.zig",
+        "src/rules/patterns.zig",
         "src/scan/reader.zig",
     } },
     .{ .name = "recovery and configuration", .patterns = &.{
@@ -72,21 +80,35 @@ pub const layers: []const gantry.rules.Layer = &.{
         "src/report/**",
     } },
     .{ .name = "public root", .patterns = &.{"src/gantry.zig"} },
+    // The program: over gantry's module, which it reaches by its name.
+    .{ .name = "program", .patterns = &.{
+        "src/main.zig",
+        "src/program/**",
+    } },
 };
 
 pub const entries: []const []const u8 = &.{};
 
-pub const modules: []const gantry.NamedModule = &.{};
+pub const modules: []const gantry.NamedModule = &.{.{ .name = "gantry", .path = "src/gantry.zig" }};
 
 const package_references = [_]gantry.rules.ReferenceRule{
-    .{ .name = "named dependencies", .unresolved_only = true, .except_targets = &.{
-        "std",
-        "builtin",
-        "aegis",
-        "sweep",
-        "xenoglyph",
-        "shakedown",
-    } },
+    .{
+        .name = "named dependencies",
+        .unresolved_only = true,
+        .except_targets = &.{
+            "std",
+            "builtin",
+            "aegis",
+            "sweep",
+            "xenoglyph",
+            "shakedown",
+            "gantry",
+            // The program's.
+            "ensign",
+            "strand",
+            "program_options",
+        },
+    },
     .{ .name = "source siblings", .suffix = ".zig", .relative = true, .except_targets = &.{"src/**"} },
 };
 
@@ -150,4 +172,21 @@ pub const required = [_][]const u8{
     "src/lang/zig/token.zig",
     "src/gantry.zig",
     "src/tests.zig",
+    "src/lines.zig",
+    "src/analysis/cycle.zig",
+    "src/rules/allowances.zig",
+    "src/rules/chains.zig",
+    "src/rules/data.zig",
+    "src/rules/files.zig",
+    "src/rules/groups.zig",
+    "src/rules/patterns.zig",
+    "src/report/message.zig",
+    "src/report/text.zig",
+    "src/main.zig",
+    "src/program/cli.zig",
+    "src/program/config.zig",
+    "src/program/place.zig",
+    "src/program/run.zig",
+    "src/program/select.zig",
+    "src/program/tests.zig",
 };

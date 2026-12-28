@@ -11,8 +11,12 @@ pub fn main() void {
     }
     _ = &gantry.scan;
     _ = &gantry.Graph.check;
+    _ = &gantry.Graph.neighbours;
     _ = &gantry.rules.Rules;
+    _ = &gantry.rules.refused;
     _ = &gantry.manifests.parse;
     _ = &gantry.report.Options;
+    _ = &gantry.report.text;
+    _ = &gantry.report.markdown;
     _ = &gantry.path.normalize;
 }
