@@ -1,6 +1,8 @@
 const std = @import("std");
+const zon = @import("build.zig.zon");
 
 /// What a project that depends on gantry builds: the `gantry` module and its library.
+/// Built by itself, as an installer builds it, gantry installs its program too.
 /// A library takes no option that changes what a consumer compiles: two dependents asking for two argument sets would make two instances of
 /// gantry, and Zig refuses one file in two modules. The tests, example, checks and gate
 /// are `dev`'s.
@@ -14,6 +16,37 @@ pub fn build(b: *std.Build) void {
     const xenoglyph = b.dependency("xenoglyph", .{ .target = target, .optimize = optimize }).module("xenoglyph");
     const root = b.addModule("gantry", .{ .root_source_file = b.path("src/gantry.zig"), .target = target, .optimize = optimize, .imports = &.{ .{ .name = "sweep", .module = sweep }, .{ .name = "aegis", .module = aegis }, .{ .name = "xenoglyph", .module = xenoglyph } } });
     b.installArtifact(b.addLibrary(.{ .name = "gantry", .root_module = root }));
+    if (b.isRoot()) b.installArtifact(b.addExecutable(.{ .name = "gantry", .root_module = programModule(b, root, "src/main.zig") orelse return }));
+}
+
+/// The `gantry` program of the instance `dep`, for its target and in its mode, for a
+/// build that runs it. ensign and strand are lazy dependencies the library never
+/// asks for: null until they are fetched, when Zig fetches them and runs the build
+/// again.
+///
+///     const gantry = b.dependency("gantry", .{ .target = target, .optimize = optimize });
+///     const check = b.addRunArtifact(@import("gantry").program(gantry) orelse return);
+pub fn program(dep: *std.Build.Dependency) ?*std.Build.Step.Compile {
+    const d = dep.builder;
+    return d.addExecutable(.{ .name = "gantry", .root_module = programModule(d, dep.module("gantry"), "src/main.zig") orelse return null });
+}
+
+/// The program's sources from `source`, over the library's module `library`.
+fn programModule(b: *std.Build, library: *std.Build.Module, source: []const u8) ?*std.Build.Module {
+    const target = library.resolved_target.?;
+    const optimize = library.optimize.?;
+    // Both are asked for before either is missed, so one more run has them all.
+    const ensign = b.dependencyLazy("ensign", .{ .target = target, .optimize = optimize }) catch null;
+    const strand = b.dependencyLazy("strand", .{ .target = target, .optimize = optimize }) catch null;
+    const options = b.addOptions();
+    options.addOption([]const u8, "version", zon.version);
+    return b.createModule(.{ .root_source_file = b.path(source), .target = target, .optimize = optimize, .imports = &.{
+        .{ .name = "gantry", .module = library },
+        .{ .name = "sweep", .module = b.dependency("sweep", .{ .target = target, .optimize = optimize }).module("sweep") },
+        .{ .name = "ensign", .module = (ensign orelse return null).module("ensign") },
+        .{ .name = "strand", .module = (strand orelse return null).module("strand") },
+        .{ .name = "program_options", .module = options.createModule() },
+    } });
 }
 
 /// gantry's development: its tests, example, checks and benchmarks under
@@ -64,6 +97,14 @@ pub fn dev(b: *std.Build, tools: type) void {
     const shakedown = shakedown_package.module("shakedown");
     module.addImport("shakedown", shakedown);
     fixtures.root_module.addImport("shakedown", shakedown);
+    // The program, and its tests over the library as a consumer has it.
+    const executable = program(package) orelse return;
+    const program_tests = b.addTest(.{ .name = "gantry-program-tests", .filters = filters, .root_module = programModule(p, module, "src/program/tests.zig") orelse return });
+    program_tests.root_module.addImport("shakedown", shakedown);
+    test_step.dependOn(&b.addRunArtifact(program_tests).step);
+    check.dependOn(&program_tests.step);
+    check.dependOn(&executable.step);
+    b.getInstallStep().dependOn(&b.addInstallArtifact(executable, .{}).step);
     // A project that depends on gantry by path, with no packages to
     // fetch: the build a consumer gets.
     tools.preflight.addConsumerCheck(b, p, .{ .package = "gantry", .program = p.path("ci/consumer.zig"), .modules = &.{"gantry"} });

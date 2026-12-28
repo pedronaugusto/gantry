@@ -30,6 +30,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `report.text` and `report.markdown`: findings as lines and as a Markdown table, each with its place, severity, rule and reason. `report.sarif` says the same words.
 - `Graph.neighbours`: the files a pattern matches and those within some steps of them, either way, as a graph of its own, for a drawing of one part. `Graph.NeighboursError` is what it fails with.
 - `rules.refused`: the first pattern of some rules a check would refuse, a `rules.Refusal` with its rule, for a caller that reads rules from a file and has to say which line is wrong.
+- The `gantry` program: `zig build` in gantry installs it. It reads `gantry.toml`, selects the files under it that no `.gitignore` leaves out, and reports what breaks the rules as text, Markdown, JSON or SARIF, or draws the graph for Graphviz or Mermaid. It exits with 0, 1 for a finding at `error`, or 2 when the check could not be made. A mistake in the file is named with its line and what may stand there.
+- `program` in `build.zig`: the program for a build that runs it. Its own dependencies, ensign and strand, are lazy: a project that uses the library fetches neither.
+- `rules.allowing`: the lists of `rules.Rules` whose rules an allowance can name.
 
 ### Changed
 

@@ -59,7 +59,7 @@ pub const rules = @import("rules.zig");
 pub const manifests = @import("manifests.zig");
 /// The slash-separated relative paths every graph uses.
 pub const path = @import("path.zig");
-/// DOT, Mermaid, JSON and SARIF text for a graph and its findings.
+/// DOT, Mermaid, JSON, SARIF, Markdown and plain text for a graph and its findings.
 pub const report = @import("report.zig");
 /// What `scan` records, resolves and checks, and where it reports a failure.
 pub const Options = options_module.Options;

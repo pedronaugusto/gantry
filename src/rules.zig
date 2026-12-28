@@ -12,6 +12,8 @@ pub const OrderedLayers = data.OrderedLayers;
 pub const EdgeRule = data.EdgeRule;
 /// An exception to a named restriction.
 pub const Allow = data.Allow;
+/// The lists of `Rules` whose rules an allowance can name.
+pub const allowing = data.allowing;
 /// A restriction on raw references, resolved or not.
 pub const ReferenceRule = data.ReferenceRule;
 /// Paths that must be in the graph.

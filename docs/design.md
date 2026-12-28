@@ -112,14 +112,19 @@ built or when a build asks for the program by name (`program` in `build.zig`), s
 a project that uses the library fetches neither.
 
 The configuration's tables are the fields of `rules.Rules` and `Options` by the
-same names, decoded into those types, so a rule the library gains is one the
-file can say and there is one vocabulary to learn. A test holds the two
-together. TOML, because the file is written by hand in projects of any language,
+same names, so there is one vocabulary to learn. Most lists decode into the
+library's own types. Where one of those has a field a file cannot mean, such as
+`Allow.at`, or that the rule would ignore, such as `from` in `nothing_imports`,
+the file has a type without it, so writing the key is a mistake and not a
+silence. The build holds the two together: a field the library gains and a file
+cannot say does not compile. TOML, because the file is written by hand in projects of any language,
 and wants comments. A mistake is named with the file, the line, and what may
 stand there: the keys and values are listed from the types themselves. An
 allowance for a rule that does not exist is a mistake in the file, not a finding.
 
-The files are what `.gitignore` leaves, less what `files.exclude` names. A file
+The files are what the `.gitignore` files under the root leave, less what
+`files.exclude` names; a user's own ignore file and those above the root do not
+count, so the same tree gives the same files on every machine. A file
 gantry cannot read as its language ends the run with 2 after the report: a check
 that skipped a file has not held it to anything.
 

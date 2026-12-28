@@ -15,6 +15,57 @@ gantry reads every language itself, and takes no build option that changes what 
 compiles. `gantry.imports` reads one buffer as its `Syntax` says: `.{ .language = l }`, or
 `.{ .frontend = f }` by a reader of your own.
 
+### The program
+
+`gantry` checks a project in any language it reads. `zig build -Doptimize=ReleaseFast --prefix ~/.local`
+in a clone installs it as `~/.local/bin/gantry`. Write the rules in `gantry.toml` at the
+project's root and run `gantry` there:
+
+```toml
+[files]
+exclude = ["vendor"]
+
+[[ordered]]
+name = "layers"
+because = "core ships alone"
+layers = [
+  { name = "core", patterns = ["src/core/**"] },
+  { name = "app", patterns = ["src/app/**", "src/main.py"] },
+]
+
+[[independent]]
+name = "features"
+groups = ["src/features/*"]
+
+[[cycles]]
+name = "no cycles"
+severity = "warning"
+
+[[allowed]]
+rule = "features"
+from = "src/features/cart/price.py"
+because = "until prices have a module of their own"
+```
+
+```text
+src/core/log.py:3:1: error: src/core/log.py -> src/app/main.py goes up a layer [layers]
+    core ships alone
+```
+
+Each list of `gantry.rules.Rules` is a table array of its name, with the same fields, and
+`[scan]` holds the fields of `gantry.Options` a file can give. `[files]` has `include`,
+`exclude` and `max_bytes`. The files are those under `gantry.toml`'s directory that no
+`.gitignore` there leaves out. A mistake is reported with its line and what may stand there:
+
+```text
+gantry.toml:18:12: cycles[0].severity: no such value; here stands one of note, warning, error
+```
+
+It exits with 0 when no `error` was found, 1 when one was, and 2 when the check could not be
+made. `--format` writes `text`, `markdown`, `json`, `sarif`, `dot` or `mermaid`; `--around`,
+`--steps`, `--depth` and `--cluster` choose what a drawing shows, and `gantry --help` lists
+them all. A build runs it with `@import("gantry").program(dependency)`.
+
 ## Stability
 
 gantry is 0.x and tracks Zig 0.17.x. A breaking change comes only in a minor release
@@ -85,6 +136,8 @@ See [design invariants](docs/design.md) for storage and indexing contracts.
 
 The library uses `std` and three runtime dependencies: sweep for glob matching, aegis for
 its domain types and file reads, and xenoglyph for the case folding of Markdown labels.
+The program adds ensign for its command line and strand for `gantry.toml`: lazy
+dependencies, which a project that uses the library does not fetch.
 Every public function returns a named error set. A call
 that can block takes an `std.Io`: `scan` passes its `io` to the reader, and `walk` lists
 a directory with it; nothing gantry returns keeps one. Scan scratch storage is released
@@ -425,14 +478,15 @@ The runtime dependencies are pinned by commit. The test and CI ones are in lists
 
 ## Scope
 
-- It does not discover a repository, apply gitignore rules or select files for the caller.
+- The library does not discover a repository, apply gitignore rules or select files for the
+  caller. The program reads the files under its configuration, less what `.gitignore` leaves out.
 - It does not invoke a compiler, preprocess source or evaluate build scripts, macros, Nim
   `when` conditions or config substitutions.
 - It does not construct symbol, call or runtime dependency graphs.
 - It does not install packages, follow Maven parents or Gradle catalogs, or solve
   transitive external versions.
 - It does not implement complete language, CommonMark, TOML or asset-format grammars.
-- It does not lay out or render a graph, or provide a command-line linter.
+- It does not lay out or render a graph.
 
 <!-- performance: quiet pass -->
 
