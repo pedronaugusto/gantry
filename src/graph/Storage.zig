@@ -260,7 +260,7 @@ pub fn positions(arena: std.mem.Allocator, paths: []const []const u8) std.mem.Al
 /// `coalesce` for pending edges, into exactly the storage the result needs.
 pub fn coalescePending(arena: std.mem.Allocator, paths: []const []const u8, read: *PendingEdges) CoalesceError![]const t.Edge {
     const pending = read.list.items;
-    const places = read.places.items;
+    const places: []const t.Position = read.places.items;
     const end: t.NodeId = .fromRaw(aegis.int.cast(u32, paths.len) catch return error.OutOfMemory);
     for (pending) |edge| {
         aegis.assert.invariant(edge.from.compare(end) == .lt, "edge.from.compare(end) == .lt");
