@@ -70,8 +70,8 @@ pub fn limit(arena: std.mem.Allocator, globs: *Globs, g: anytype, r: data.Limit,
     }
     for (g.paths()) |path| {
         const c = counts.get(path) orelse continue;
-        if (outside(c.dependents, r.min_dependents, r.max_dependents)) |bound| try out.append(r, .dependents, .{ .path = path, .measure = .{ .count = c.dependents, .limit = bound } });
-        if (outside(c.dependencies, 0, r.max_dependencies)) |bound| try out.append(r, .dependencies, .{ .path = path, .measure = .{ .count = c.dependencies, .limit = bound } });
+        if (outside(c.dependents, r.min_dependents, r.max_dependents)) |bound| try out.append(r, .dependents, .{ .path = path, .measure = data.Measure{ .count = c.dependents, .limit = bound } });
+        if (outside(c.dependencies, 0, r.max_dependencies)) |bound| try out.append(r, .dependencies, .{ .path = path, .measure = data.Measure{ .count = c.dependencies, .limit = bound } });
     }
 }
 /// The limit `count` is under or over, or null.
