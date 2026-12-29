@@ -32,6 +32,37 @@ pub fn main(init: std.process.Init) !void {
     // --- README:usage ---
     var diagnosed = try scanDiagnosed(gpa, io, paths);
     defer diagnosed.deinit();
+    try restricted(gpa, &diagnosed);
+    try counted(gpa, &diagnosed);
+}
+
+/// Layers, features kept apart, cycles, and an allowance that takes an edge from the layers.
+fn restricted(gpa: std.mem.Allocator, graph: *const gantry.Graph) !void {
+    // --- README:rules ---
+    var findings = try graph.check(gpa, .{
+        .ordered = &.{.{ .name = "layers", .because = "core ships alone", .layers = &.{
+            .{ .name = "core", .patterns = &.{"src/core/**"} },
+            .{ .name = "app", .patterns = &.{"src/app/**"} },
+        } }},
+        .independent = &.{.{ .name = "features", .groups = &.{"src/features/*"} }},
+        .cycles = &.{.{ .name = "no cycles", .kind = .import, .severity = .warning }},
+        .allowed = &.{.{ .rule = "layers", .from = "src/core/log.zig", .to = "src/app/config.zig", .because = "until config moves" }},
+    });
+    defer findings.deinit();
+    // --- README:rules ---
+    // No edge here is the one it allows, so the allowance itself is reported.
+    for (findings.items()) |finding| std.log.info("{s}: {t}", .{ finding.rule, finding.reason });
+}
+
+fn counted(gpa: std.mem.Allocator, graph: *const gantry.Graph) !void {
+    var findings = try graph.check(gpa, .{
+        // --- README:counts ---
+        .must_import = &.{.{ .name = "commands log", .from = "src/commands/*.zig", .to = &.{"src/log.zig"} }},
+        .limits = &.{.{ .name = "shared is shared", .files = "src/shared/**", .min_dependents = 2 }},
+        // --- README:counts ---
+    });
+    defer findings.deinit();
+    for (findings.items()) |finding| std.log.info("{s}: {t}", .{ finding.rule, finding.reason });
 }
 
 fn scanDiagnosed(gpa: std.mem.Allocator, io: std.Io, paths: []const []const u8) !gantry.Graph {

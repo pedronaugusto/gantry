@@ -316,6 +316,7 @@ for an import, a name or a token, the line and byte column.
 An allowance (`Rules.allowed`) takes edges from the rule it names. One that takes none is
 itself reported, as `stale`, so what a project exempts can only shrink:
 
+<!-- BEGIN GENERATED zig build docs -- rules -->
 ```zig
 var findings = try graph.check(gpa, .{
     .ordered = &.{.{ .name = "layers", .because = "core ships alone", .layers = &.{
@@ -326,7 +327,9 @@ var findings = try graph.check(gpa, .{
     .cycles = &.{.{ .name = "no cycles", .kind = .import, .severity = .warning }},
     .allowed = &.{.{ .rule = "layers", .from = "src/core/log.zig", .to = "src/app/config.zig", .because = "until config moves" }},
 });
+defer findings.deinit();
 ```
+<!-- END GENERATED -->
 
 Path patterns are git's, read by
 [sweep](https://github.com/pedronaugusto/sweep): `*`, `?` and brackets stay within a
@@ -393,10 +396,12 @@ A must-import rule reports each file of `from` that imports no file `to` matches
 none of the raw `targets`; `transitive` lets a chain do. A limit rule counts the distinct
 files that import a file and those it imports:
 
+<!-- BEGIN GENERATED zig build docs -- counts -->
 ```zig
 .must_import = &.{.{ .name = "commands log", .from = "src/commands/*.zig", .to = &.{"src/log.zig"} }},
 .limits = &.{.{ .name = "shared is shared", .files = "src/shared/**", .min_dependents = 2 }},
 ```
+<!-- END GENERATED -->
 
 A token rule names identifiers, or string literals' values after their escapes, that
 only its owners' files may spell: `.{ .name = "console", .tokens = &.{ "CreateFileW",

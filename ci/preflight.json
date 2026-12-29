@@ -19,6 +19,16 @@
       "imports": [
         "gantry"
       ]
+    },
+    "zig build docs -- rules": {
+      "source": "examples/usage.zig",
+      "region": "rules",
+      "imports": []
+    },
+    "zig build docs -- counts": {
+      "source": "examples/usage.zig",
+      "region": "counts",
+      "imports": []
     }
   }
 }
