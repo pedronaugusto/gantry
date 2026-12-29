@@ -70,7 +70,7 @@ fn importsFrom(gpa: std.mem.Allocator, frontends: []const Frontend, language: La
     errdefer result.deinit();
     const a = result.arena.allocator();
     result.recovery = try extract(a, frontends, language, try a.dupe(u8, source), null, 0, "");
-    return ImportStore.owner(Imports, result);
+    return .{ .state = result };
 }
 /// `read`, each reference at its line.
 fn extract(arena: std.mem.Allocator, frontends: []const Frontend, language: Language, source: []const u8, recorder: ?*Recorder, index: usize, file: []const u8) !t.Recovery {
@@ -313,7 +313,7 @@ pub fn walk(gpa: std.mem.Allocator, io: std.Io, dir: std.Io.Dir, context: anytyp
     }
     std.mem.sort([]const u8, list.items, {}, t.stringsLess);
     result.items = try list.toOwnedSlice(a);
-    return PathStore.owner(result);
+    return .{ .state = result };
 }
 
 /// What a listed name is, a link as itself. Some filesystems list a name
@@ -549,5 +549,5 @@ fn finish(arena: std.mem.Allocator, g: *Graph, manifests_enabled: bool, reader: 
         }
     }.less);
     g.invalid = try progress.invalid.toOwnedSlice(arena);
-    return Graph.owner(graph_module.Graph, g);
+    return .{ .state = g };
 }

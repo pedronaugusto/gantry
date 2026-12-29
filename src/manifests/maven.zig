@@ -147,17 +147,24 @@ fn entities(arena: std.mem.Allocator, text: []const u8, out: *std.ArrayList(u8))
         if (name.len > 1 and name[0] == '#') {
             const hex = name[1] == 'x' or name[1] == 'X';
             var buffer: [4]u8 = @splat(0);
-            // glint-ignore: Z026 -- a number that does not parse, or names no scalar value, keeps its text: the `&` is copied below
-            if (std.fmt.parseInt(u21, name[if (hex) 2 else 1..], if (hex) 16 else 10)) |code| {
-                // glint-ignore: Z026 -- as above: a surrogate or a value past U+10FFFF keeps its text
-                if (std.unicode.utf8Encode(code, &buffer)) |len| {
-                    try out.appendSlice(arena, buffer[0..len]);
-                    i = end.? + 1;
-                    continue;
-                } else |_| {}
-            } else |_| {}
+            if (character(name[if (hex) 2 else 1..], if (hex) 16 else 10, &buffer)) |encoded| {
+                try out.appendSlice(arena, encoded);
+                i = end.? + 1;
+                continue;
+            }
         }
         try out.append(arena, text[i]);
         i += 1;
     }
+}
+/// The character a reference's `digits` name, encoded in `buffer`; null for
+/// digits that are no number, and for a number that is no scalar value.
+fn character(digits: []const u8, base: u8, buffer: *[4]u8) ?[]const u8 {
+    const code = std.fmt.parseInt(u21, digits, base) catch |err| switch (err) {
+        error.Overflow, error.InvalidCharacter => return null,
+    };
+    const len = std.unicode.utf8Encode(code, buffer) catch |err| switch (err) {
+        error.Utf8CannotEncodeSurrogateHalf, error.CodepointTooLarge => return null,
+    };
+    return buffer[0..len];
 }

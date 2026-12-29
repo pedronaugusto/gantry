@@ -10,7 +10,6 @@ const p = @import("../path.zig");
 const data = @import("data.zig");
 const patterns_module = @import("patterns.zig");
 const builtins = @import("../builtins.zig");
-const store = @import("../graph/Storage.zig");
 const languageOf = options_module.languageOf;
 
 pub const Ecosystem = enum {
@@ -253,7 +252,7 @@ pub fn check(arena: std.mem.Allocator, g: anytype, rule: data.DependencyRule, gl
         start = i + 1;
     };
     var packages: std.StringHashMapUnmanaged([]const u8) = .empty;
-    for (store.get(g.*).packages) |package| try packages.put(arena, package.manifest, package.name);
+    for (g.state.packages) |package| try packages.put(arena, package.manifest, package.name);
     const used = try arena.alloc(bool, deps.len);
     @memset(used, false);
     // Manifests that govern a source file of theirs the rule covers.

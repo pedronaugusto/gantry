@@ -201,20 +201,28 @@ test "every allocation failure releases scan graph analysis aggregation and find
     try f.checkAllAllocationFailures(allocationScenario, .{});
 }
 
+/// Whether all a handle has is one pointer, which nothing can be written by.
+fn readsAlone(comptime Handle: type) bool {
+    const held = @typeInfo(Handle).@"struct".field_types;
+    if (held.len != 1) return false;
+    const pointer = @typeInfo(held[0]);
+    return pointer == .pointer and pointer.pointer.size == .one and pointer.pointer.attrs.@"const";
+}
+
 test "managed results expose no writable Graph storage or ownership" {
-    try expect(@typeInfo(g.Graph) != .@"struct");
+    try expect(readsAlone(g.Graph));
 }
 
 test "managed results expose no writable Analysis storage or ownership" {
-    try expect(@typeInfo(g.Analysis) != .@"struct");
+    try expect(readsAlone(g.Analysis));
 }
 
 test "managed results expose no writable Imports storage or ownership" {
-    try expect(@typeInfo(g.Imports) != .@"struct");
+    try expect(readsAlone(g.Imports));
 }
 
 test "managed results expose no writable Paths storage or ownership" {
-    try expect(@typeInfo(g.Paths) != .@"struct");
+    try expect(readsAlone(g.Paths));
 }
 
 test "managed results return deeply read only slices" {

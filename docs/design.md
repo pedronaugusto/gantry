@@ -2,8 +2,9 @@
 
 ## Invariants
 
-- Graph, imports and analysis handles identify live, aligned allocations. Each
-  allocation has one owner; deinit poisons it before releasing its storage.
+- Graph, imports and analysis handles each hold the one pointer to their
+  allocation, by which nothing can be written. It has one owner; deinit
+  releases it and poisons the handle.
 - Graph paths are normalized, sorted and unique. Pending edge positions refer to
   those paths. Coalesced edges have positive counts and endpoints in the graph.
 - Adjacency offsets start at zero, are monotonic, and end at the target count.
@@ -163,8 +164,8 @@ report has to be written, so each such byte becomes U+FFFD.
 - Lexer/parser offsets and cursor arithmetic address one bounded source
   slice. No unit conversion or independently supplied ID meets them there.
   Parsers validate their format and retain the existing fuzz targets.
-- Opaque Graph, Analysis, Imports and immutable slice-result handles are
-  safe-type internals: one allocation owns their storage. They are not
+- Graph, Analysis, Imports and immutable slice-result handles hold a pointer
+  to storage that is gantry's own: one allocation owns their storage. They are not
   copyable IDs. Explicit deinit and borrow lifetimes stay with the existing
   owners; published aegis scalar types do not add lifetime proof.
 - Progress has one synchronous scan owner. It borrows a path only until

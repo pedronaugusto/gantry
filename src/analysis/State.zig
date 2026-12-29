@@ -2,7 +2,6 @@
 const reach_module = @import("reach.zig");
 const std = @import("std");
 const t = @import("../types.zig");
-const aegis = @import("aegis");
 const State = @This();
 allocator: std.mem.Allocator,
 arena: std.heap.ArenaAllocator,
@@ -23,19 +22,10 @@ pub fn init(gpa: std.mem.Allocator) std.mem.Allocator.Error!*State {
     self.* = .{ .allocator = gpa, .arena = .init(gpa) };
     return self;
 }
-pub fn deinit(self: *State) void {
+/// By a pointer that writes nothing, as the handles hold it.
+pub fn deinit(self: *const State) void {
     const gpa = self.allocator;
-    self.arena.deinit();
-    defer gpa.destroy(self);
-    self.* = undefined;
-}
-pub fn owner(comptime Owner: type, self: *State) Owner {
-    return @fromBackingInt(@intCast(@intFromPtr(self)));
-}
-pub fn get(self: anytype) *State {
-    const address = @backingInt(self);
-    aegis.assert.invariant(address != 0, "address != 0");
-    aegis.assert.invariant(address % @alignOf(State) == 0, "address % @alignOf(State) == 0");
-    // glint-ignore: P007 -- design: the address owner made from the state this handle owns; the handle is an enum so its state stays behind its accessors
-    return @ptrFromInt(address);
+    var arena = self.arena;
+    gpa.destroy(self);
+    arena.deinit();
 }

@@ -84,11 +84,12 @@ pub fn scannedFor(g: *const Storage, rule: data_module.TokenRule) bool {
     }
     return true;
 }
-pub fn deinit(g: *Storage) void {
+/// By a pointer that writes nothing, as the handles hold it.
+pub fn deinit(g: *const Storage) void {
     const gpa = g.allocator;
-    g.arena.deinit();
-    defer gpa.destroy(g);
-    g.* = undefined;
+    var arena = g.arena;
+    gpa.destroy(g);
+    arena.deinit();
 }
 /// Build a graph from caller edges. Endpoints must be among paths.
 pub fn fromEdges(gpa: std.mem.Allocator, paths: []const []const u8, edges: []const t.Edge) FromEdgesError!*Storage {
@@ -296,14 +297,6 @@ pub fn coalescePending(arena: std.mem.Allocator, paths: []const []const u8, read
     aegis.assert.invariant(n == edges.len, "the coalesced edges fill what was counted");
     for (edges) |edge| aegis.assert.invariant(edge.count != t.ReferenceCount.fromRaw(0), "edge.count != t.ReferenceCount.fromRaw(0)");
     return edges;
-}
-
-pub fn owner(comptime Owner: type, state: *Storage) Owner {
-    return @fromBackingInt(@intCast(@intFromPtr(state)));
-}
-pub fn get(g: anytype) *Storage {
-    // glint-ignore: P007 -- design: the address owner made from the state this handle owns; the handle is an enum so its state stays behind its accessors
-    return @ptrFromInt(@backingInt(g));
 }
 
 comptime {

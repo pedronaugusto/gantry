@@ -3,26 +3,28 @@ const std = @import("std");
 
 pub fn Store(comptime T: type) type {
     return struct {
-        const Self = @This();
         pub const State = struct {
             arena: std.heap.ArenaAllocator,
             items: []const T = &.{},
 
-            pub fn deinit(state: *State) void {
-                const gpa = state.arena.child_allocator;
-                state.arena.deinit();
-                gpa.destroy(state);
+            /// By a pointer that writes nothing, as `Owner` holds it.
+            pub fn deinit(state: *const State) void {
+                var arena = state.arena;
+                arena.child_allocator.destroy(state);
+                arena.deinit();
             }
         };
         /// Move this owner; do not copy it and deinitialize it twice.
-        pub const Owner = enum(usize) {
-            _,
+        pub const Owner = struct {
+            /// gantry's own: what the handle holds is read by its methods.
+            state: *const State,
+
             /// Borrows read-only results until deinit.
             pub fn items(self: *const Owner) []const T {
-                return Self.get(self.*).items;
+                return self.state.items;
             }
             pub fn deinit(self: *Owner) void {
-                Self.get(self.*).deinit();
+                self.state.deinit();
                 self.* = undefined;
             }
         };
@@ -30,13 +32,6 @@ pub fn Store(comptime T: type) type {
             const state = try gpa.create(State);
             state.* = .{ .arena = .init(gpa) };
             return state;
-        }
-        pub fn owner(state: *State) Owner {
-            return @fromBackingInt(@intCast(@intFromPtr(state)));
-        }
-        fn get(self: Owner) *State {
-            // glint-ignore: P007 -- design: the address owner made from the state this handle owns; the handle is an enum so its state stays behind its accessors
-            return @ptrFromInt(@backingInt(self));
         }
     };
 }

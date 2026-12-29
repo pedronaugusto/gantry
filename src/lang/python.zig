@@ -40,10 +40,10 @@ pub fn recoverTokens(arena: std.mem.Allocator, source: []const u8, ts: []const l
         if (!importlib and !token.is("__import__")) continue;
         // Enough for `.import_module(".x", package="p")`.
         var held: aegis.bounded.Array(l.Token, 10) = .init;
-        for (ts[i + 1 ..]) |next| if (next.kind != .newline) {
-            // glint-ignore: Z026 -- a full window holds all the call needs: the rest goes unread
-            held.appendSlice(&.{next}) catch break;
-        };
+        for (ts[i + 1 ..]) |next| {
+            if (held.isFull()) break;
+            if (next.kind != .newline) held.append(next) catch aegis.assert.never("the window has room for one more");
+        }
         const ahead = held.constItems();
         const call = if (importlib and ahead.len >= 3 and ahead[0].is(".") and ahead[1].is("import_module") and ahead[2].is("("))
             ahead[3..]

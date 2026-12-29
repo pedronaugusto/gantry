@@ -41,8 +41,7 @@ pub fn main(init: std.process.Init) !void {
     var stdout = std.Io.File.stdout().writerStreaming(io, &buffer);
     const w = &stdout.interface;
     run(gpa, io, w, args) catch |err| {
-        // glint-ignore: Z026 -- the run already failed; its error is the one reported
-        w.flush() catch {};
+        w.flush() catch |unwritten| std.log.warn("what the run measured before it failed is not all written: {t}", .{unwritten});
         return err;
     };
     try w.flush();

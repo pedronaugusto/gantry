@@ -7,8 +7,6 @@ const build_module = @import("lang/go/build.zig");
 const options_module = @import("scan/options.zig");
 const scan_module = @import("scan.zig");
 const diagnostic_module = @import("scan/diagnostic.zig");
-const std = @import("std");
-const aegis = @import("aegis");
 const t = @import("types.zig");
 const resolver = @import("resolve.zig");
 /// A scan's or `fromEdges`'s owned graph: files, edges, references and records.
@@ -102,18 +100,7 @@ pub const InvalidFile = diagnostic_module.InvalidFile;
 pub const FileError = diagnostic_module.FileError;
 /// Reader over an already-open directory; directory ownership stays with caller.
 /// The byte limit is caller policy. A missing selected file is an I/O error.
-pub const DirReader = struct {
-    /// The caller's directory, lent: the reader never closes it.
-    dir: aegis.own.Unowned(std.Io.Dir),
-    limit: std.Io.Limit = .unlimited,
-    /// aegis's whole-file read: a cancel that lands on the file's length is `Canceled`.
-    pub const ReadError = aegis.own.ReadFileError;
-    pub fn read(self: DirReader, scratch: std.mem.Allocator, io: std.Io, p: []const u8) DirReader.ReadError!?[]const u8 {
-        const most: u64 = if (self.limit.toInt()) |bytes| bytes else std.math.maxInt(u64);
-        // glint-ignore: A009 -- the scan's input seam: the bytes go to the lexers, which parse them as input
-        return try aegis.own.readFile(io, self.dir.get(), p, scratch, .fromRaw(most));
-    }
-};
+pub const DirReader = @import("scan/DirReader.zig");
 /// Convenience listing. keep(context, slash_path, entry_kind) may prune a
 /// directory; no ignore policy is imposed. A name `path.normalize` refuses
 /// (a backslash, a `C:` drive spelling at the root) is skipped, so every

@@ -4,6 +4,15 @@
     {"id": "A004", "level": "gate"},
     {"id": "P003", "level": "gate"}
   ],
+  "seams": [
+    {
+      "file": "src/scan/DirReader.zig",
+      "rules": [
+        "A009"
+      ],
+      "reason": "a scan's reads: a selected file whole, under the reader's limit, for the lexers and the manifests' readers, which take any bytes"
+    }
+  ],
   "disallowed": [
     {
       "source": "std",
