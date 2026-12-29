@@ -32,9 +32,9 @@ pub fn reason() []const u8 {
 
 /// `instance` as JSON text, against `schema` as JSON text.
 pub fn validate(gpa: std.mem.Allocator, schema: []const u8, instance: []const u8) Error!void {
-    var schema_doc = parse(gpa, schema) catch |err| return err;
+    var schema_doc = try parse(gpa, schema);
     defer schema_doc.deinit();
-    var instance_doc = parse(gpa, instance) catch |err| return err;
+    var instance_doc = try parse(gpa, instance);
     defer instance_doc.deinit();
     var validator: Validator = .{ .root = schema_doc.value, .gpa = gpa };
     try validator.check(schema_doc.value, instance_doc.value, "#");

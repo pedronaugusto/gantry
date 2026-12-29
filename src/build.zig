@@ -268,8 +268,8 @@ fn rootPath(a: std.mem.Allocator, c: *const C, checked: C.Package.Index, index: 
 pub fn packagePath(a: std.mem.Allocator, checked_root: []const u8, root: []const u8, sub_path: []const u8) std.mem.Allocator.Error![]const u8 {
     const own = try Io.Dir.path.resolveAlloc(a, &.{checked_root});
     const other = try Io.Dir.path.resolveAlloc(a, &.{root});
-    if (std.mem.eql(u8, own, other)) return try named(a, sub_path);
-    return try named(a, try Io.Dir.path.join(a, &.{ root, sub_path }));
+    if (std.mem.eql(u8, own, other)) return named(a, sub_path);
+    return named(a, try Io.Dir.path.join(a, &.{ root, sub_path }));
 }
 
 /// A path of the configured build with `/` on every host, on `a`. Zig's build keeps a module's
