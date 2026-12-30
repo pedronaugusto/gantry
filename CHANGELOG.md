@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-30
+
 ### Breaking
 
 - `rules.Rules.no_cycles` is gone, and `rules.Rules.cycles` is a list of `rules.CycleRule`: write `.cycles = &.{.{ .name = "no cycles" }}` for `.no_cycles = "no cycles"`. A finding is made for each set of files that reach each other, as before.
@@ -14,6 +16,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `rules.Violation.Reason` has a new value, `rules.Violation.Reason.sibling`, for an import from one group to another.
 - `rules.Violation.Reason` has a new value, `rules.Violation.Reason.unlayered`, for a file without a layer it must have.
 - `rules.Violation.Reason` has three new values for those: `rules.Violation.Reason.unmet`, `rules.Violation.Reason.dependents` and `rules.Violation.Reason.dependencies`.
+- `Graph`, `Analysis`, `Imports` and `Paths` are structs that hold one pointer, by which nothing can be written, where each was an enum of an address. They are made, moved and released as before. Code that converts one to or from an integer, or writes one by hand as a zero value, has to go: `Graph.init` and `Graph.fromEdges`, `Analysis.init`, `imports` and `walk` make them.
 
 ### Added
 
@@ -37,6 +40,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Changed
 
 - `Analysis.cycles` gives each component its shortest cycle, the lowest files among several, where it gave the first one a search met.
+- Pins aegis 0.7.0, sweep 0.6.1, xenoglyph 0.8.0, ensign 0.6.0 and strand 0.19.0.
 
 ## [0.6.0] - 2026-12-25
 
