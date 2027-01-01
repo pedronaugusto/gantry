@@ -6,6 +6,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.9.0] - 2027-01-01
+
+### Breaking
+
+- gantry is on strand 0.21: a program that uses strand beside it moves to it.
+
+### Changed
+
+- Pins strand 0.21.0; developed on preflight 0.28.1.
+
 ## [0.8.0] - 2026-12-31
 
 ### Breaking
